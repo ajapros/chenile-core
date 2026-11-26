@@ -2,8 +2,11 @@ package org.chenile.mcp.init;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.chenile.core.context.ContextContainer;
+import org.chenile.core.entrypoint.ChenileEntryPoint;
 import org.chenile.core.model.ChenileConfiguration;
 import org.chenile.core.model.ChenileServiceDefinition;
+import org.chenile.core.model.HttpBindingType;
 import org.chenile.core.model.OperationDefinition;
 import org.chenile.core.model.ParamDefinition;
 import org.chenile.core.util.MethodUtils;
@@ -28,8 +31,9 @@ import java.util.Map;
 import java.util.StringJoiner;
 
 /**
- * Detects the {@link ChenileMCP} annotated services and operations in the Chenile configuration,
- * exposes them as MCP tools,
+ * Detects the {@link ChenileMCP} annotated services and operations in the Chenile configuration and
+ * exposes them as MCP tools. Each tool is a {@link ChenileToolCallback}, which invokes the operation through
+ * the Chenile entry point so that MCP calls pass through the chenile-highway like every other transport.
  */
 
 public class ChenileMCPInitializer implements ToolCallbackProvider, InitializingBean {
@@ -37,6 +41,8 @@ public class ChenileMCPInitializer implements ToolCallbackProvider, Initializing
     Logger logger = LoggerFactory.getLogger(ChenileMCPInitializer.class);
 
     final ChenileConfiguration chenileConfiguration;
+    private final ChenileEntryPoint chenileEntryPoint;
+    private final ContextContainer contextContainer;
 
     private final Map<String, ChenilePolymorphProvider> polymorphProviderMap;
 
@@ -44,16 +50,17 @@ public class ChenileMCPInitializer implements ToolCallbackProvider, Initializing
     final boolean chenileMcpEnabled;
 
     public ChenileMCPInitializer(boolean enabled, ChenileConfiguration chenileConfiguration, Map<String,
-            ChenilePolymorphProvider> polymorphProviderMap){
+            ChenilePolymorphProvider> polymorphProviderMap, ChenileEntryPoint chenileEntryPoint,
+                                 ContextContainer contextContainer){
         this.chenileConfiguration = chenileConfiguration;
+        this.chenileEntryPoint = chenileEntryPoint;
+        this.contextContainer = contextContainer;
         this.chenileMcpEnabled = enabled;
         this.polymorphProviderMap = polymorphProviderMap;
     }
 
     @Override
     public void afterPropertiesSet() throws Exception {
-        System.err.println("Size of Chenile configuration services = " +
-                chenileConfiguration.getServices().values().size());
         if (!chenileMcpEnabled) {
             logger.info("Chenile MCP is disabled. Skipping MCP tool registration.");
             return;
@@ -92,15 +99,18 @@ public class ChenileMCPInitializer implements ToolCallbackProvider, Initializing
                                      OperationDefinition operationDefinition,
                                      ChenileMCP chenileMCP,
                                      ChenilePolymorphVariant polymorphVariant) {
-        Object serviceReference = serviceDefinition.getServiceReference();
-        if (serviceReference == null) {
-            logger.warn("Skipping MCP tool {}.{} because the service reference is null",
+        if (hasMultiPartParams(operationDefinition)) {
+            logger.warn("Skipping MCP tool {}.{} because MCP cannot carry multi-part parameters",
                     serviceDefinition.getId(), operationDefinition.getName());
             return;
         }
-        Method method = resolveMethod(operationDefinition, serviceReference);
+        // The method is used only to describe the tool (its return type). Invocation goes through the
+        // Chenile entry point, never directly to the service bean.
+        Object serviceReference = serviceDefinition.getServiceReference();
+        Method method = serviceReference == null ? operationDefinition.getMethod()
+                : resolveMethod(operationDefinition, serviceReference);
         if (method == null) {
-            logger.warn("Skipping MCP tool {}.{} because no invokable method was resolved",
+            logger.warn("Skipping MCP tool {}.{} because no method was resolved for the operation",
                     serviceDefinition.getId(), operationDefinition.getName());
             return;
         }
@@ -114,9 +124,15 @@ public class ChenileMCPInitializer implements ToolCallbackProvider, Initializing
                 .inputSchema(ChenileToolCallback.buildInputSchema(toolParameters))
                 .build();
         ToolMetadata toolMetadata = ToolMetadata.builder().returnDirect(false).build();
-        toolCallbacks.add(new ChenileToolCallback(toolDefinition, toolMetadata, method, serviceReference, toolParameters));
+        toolCallbacks.add(new ChenileToolCallback(toolDefinition, toolMetadata, chenileEntryPoint, contextContainer,
+                serviceDefinition, operationDefinition, toolParameters));
         logger.info("Registered MCP tool {} for Chenile operation {}.{}",
                 toolDefinition.name(), serviceDefinition.getId(), operationDefinition.getName());
+    }
+
+    private boolean hasMultiPartParams(OperationDefinition operationDefinition) {
+        return operationDefinition.getParams().stream()
+                .anyMatch(paramDefinition -> paramDefinition.getType() == HttpBindingType.MULTI_PART);
     }
 
     private Method resolveMethod(OperationDefinition operationDefinition,
@@ -132,10 +148,15 @@ public class ChenileMCPInitializer implements ToolCallbackProvider, Initializing
                                    OperationDefinition operationDefinition,
                                    ChenileMCP chenileMCP,
                                    ChenilePolymorphVariant polymorphVariant) {
+        String basename;
         if (chenileMCP != null && !chenileMCP.name().isBlank()) {
-            return appendVariantSuffix(chenileMCP.name(), polymorphVariant);
+            basename = chenileMCP.name();
+        }else
+            basename = serviceDefinition.getId() + "_" + operationDefinition.getName();
+        if (polymorphVariant == null || polymorphVariant.nameSuffix() == null || polymorphVariant.nameSuffix().isBlank()) {
+                return basename;
         }
-        return appendVariantSuffix(serviceDefinition.getId() + "_" + operationDefinition.getName(), polymorphVariant);
+        return basename + "_" + polymorphVariant.nameSuffix();
     }
 
     private String computeToolDescription(ChenileServiceDefinition serviceDefinition,
@@ -255,7 +276,8 @@ public class ChenileMCPInitializer implements ToolCallbackProvider, Initializing
                     effectiveParameterDescription(paramDefinition, parameterDescriptions),
                     toJackson2(effectiveType),
                     explicitSchema,
-                    fixedValues.get(paramDefinition.getName())
+                    fixedValues.get(paramDefinition.getName()),
+                    paramDefinition.getType()
             ));
         }
         return toolParameters;
@@ -294,13 +316,6 @@ public class ChenileMCPInitializer implements ToolCallbackProvider, Initializing
                 return type.getTypeName();
             }
         };
-    }
-
-    private String appendVariantSuffix(String baseName, ChenilePolymorphVariant polymorphVariant) {
-        if (polymorphVariant == null || polymorphVariant.nameSuffix() == null || polymorphVariant.nameSuffix().isBlank()) {
-            return baseName;
-        }
-        return baseName + "_" + polymorphVariant.nameSuffix();
     }
 
     private boolean schemaCompatibleWithType(String explicitSchema, TypeReference<?> effectiveType) {

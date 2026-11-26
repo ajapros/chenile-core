@@ -19,6 +19,16 @@ public class TestMcpTestConfig {
         return new TestMcpService();
     }
 
+    @Bean
+    public McpCountingInterceptor mcpCountingInterceptor() {
+        return new McpCountingInterceptor();
+    }
+
+    @Bean
+    public FooBodyTypeSelector fooBodyTypeSelector() {
+        return new FooBodyTypeSelector();
+    }
+
     /**
      * For event ID e1 we will need the payload to be {@link E1Payload}
      * For event ID e2 we will need the payload to be {@link E2Payload}

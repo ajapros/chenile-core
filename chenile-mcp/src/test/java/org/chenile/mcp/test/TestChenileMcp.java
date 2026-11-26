@@ -2,8 +2,13 @@ package org.chenile.mcp.test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.modelcontextprotocol.common.McpTransportContext;
+import org.chenile.core.context.HeaderUtils;
+import org.chenile.mcp.constants.Constants;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.mcp.McpToolUtils;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,6 +24,9 @@ import java.util.stream.Collectors;
 @ActiveProfiles("unittest")
 public class TestChenileMcp {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
+    @Autowired
+    McpCountingInterceptor countingInterceptor;
 
     @Autowired
     private ToolCallbackProvider toolCallbackProvider;
@@ -59,6 +67,19 @@ public class TestChenileMcp {
         String simpleResult = callbacksByName.get("simpleTool")
                 .call("{\"payload\":{\"value\":\"alpha\"}}");
         Assertions.assertEquals("\"simple:alpha\"", simpleResult);
+        Assertions.assertEquals(1, countingInterceptor.count.get(),
+                "The MCP tool call must pass through the chenile-highway");
+        Assertions.assertEquals("MCP", countingInterceptor.lastEntryPoint);
+
+        ToolContext callerContext = new ToolContext(Map.of(McpToolUtils.TOOL_CONTEXT_MCP_EXCHANGE_KEY,
+                McpTransportContext.create(Map.of(Constants.MCP_TRANSPORT_HEADERS,
+                        Map.of("x-chenile-tenant-id", "acme", HeaderUtils.ENTRY_POINT, "SPOOFED")))));
+        Assertions.assertEquals("\"simple:beta\"", callbacksByName.get("simpleTool")
+                .call("{\"payload\":{\"value\":\"beta\"}}", callerContext));
+        Assertions.assertEquals("acme", countingInterceptor.lastTenant,
+                "The caller's headers must reach the Chenile exchange");
+        Assertions.assertEquals("MCP", countingInterceptor.lastEntryPoint,
+                "A caller must not be able to override the entry point");
 
         String e1Result = callbacksByName.get("fooTool_e1")
                 .call("{\"id\":\"42\",\"eventPayload\":{\"value\":\"one\"}}");
