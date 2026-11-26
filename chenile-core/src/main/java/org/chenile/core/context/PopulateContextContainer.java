@@ -17,9 +17,15 @@ public class PopulateContextContainer extends BaseChenileInterceptor implements 
 		populateContextFromChenileExchange(exchange,contextContainer);
 	}
 
+	/** Restores the caller's context afterwards instead of clearing it; see ValidateCopyHeaders. */
 	@Override
-	protected void doPostProcessing(ChenileExchange exchange) {
-		contextContainer.clear();
+	public void execute(ChenileExchange exchange) throws Exception {
+		ContextContainer.ContextSnapshot callerContext = contextContainer.snapshot();
+		try {
+			super.execute(exchange);
+		} finally {
+			contextContainer.restore(callerContext);
+		}
 	}
 
 	public static void populateContextFromChenileExchange(ChenileExchange exchange, ContextContainer contextContainer) {

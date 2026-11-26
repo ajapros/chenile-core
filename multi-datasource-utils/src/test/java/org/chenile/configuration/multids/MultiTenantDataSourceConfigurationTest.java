@@ -1,6 +1,7 @@
 package org.chenile.configuration.multids;
 
 import org.chenile.core.context.ContextContainer;
+import org.chenile.core.tenant.TenantScope;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -15,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -33,7 +35,7 @@ class MultiTenantDataSourceConfigurationTest {
         ContextContainer contextContainer = mock(ContextContainer.class);
         when(contextContainer.getTenant()).thenReturn(null);
 
-        DataSource dataSource = configuration.dataSource(targetDataSources(properties), properties, contextContainer);
+        DataSource dataSource = configuration.dataSource(targetDataSources(properties), properties, contextContainer, new TenantScope());
         ((AbstractRoutingDataSource) dataSource).afterPropertiesSet();
 
         assertThatThrownBy(dataSource::getConnection)
@@ -47,7 +49,7 @@ class MultiTenantDataSourceConfigurationTest {
         ContextContainer contextContainer = mock(ContextContainer.class);
         when(contextContainer.getTenant()).thenReturn("missing");
 
-        DataSource dataSource = configuration.dataSource(targetDataSources(properties), properties, contextContainer);
+        DataSource dataSource = configuration.dataSource(targetDataSources(properties), properties, contextContainer, new TenantScope());
         ((AbstractRoutingDataSource) dataSource).afterPropertiesSet();
 
         assertThatThrownBy(dataSource::getConnection)
@@ -61,10 +63,26 @@ class MultiTenantDataSourceConfigurationTest {
         ContextContainer contextContainer = mock(ContextContainer.class);
         when(contextContainer.getTenant()).thenReturn(null);
 
-        DataSource dataSource = configuration.dataSource(targetDataSources(properties), properties, contextContainer);
+        DataSource dataSource = configuration.dataSource(targetDataSources(properties), properties, contextContainer, new TenantScope());
         ((AbstractRoutingDataSource) dataSource).afterPropertiesSet();
 
         assertThatNoException().isThrownBy(dataSource::getConnection);
+    }
+
+    @Test
+    void aPinnedTenantWinsOverTheContextTenant() throws Exception {
+        MultiTenantDataSourceProperties properties = propertiesFrom(NO_DEFAULT_TENANT_YAML);
+        ContextContainer contextContainer = mock(ContextContainer.class);
+        when(contextContainer.getTenant()).thenReturn(null);
+        TenantScope tenantScope = new TenantScope();
+        String pinnedTenant = properties.getDatasources().keySet().iterator().next();
+
+        DataSource dataSource = configuration.dataSource(targetDataSources(properties), properties, contextContainer, tenantScope);
+        ((AbstractRoutingDataSource) dataSource).afterPropertiesSet();
+
+        // Without the pin there is no tenant and no default, so getConnection fails (see the first test).
+        tenantScope.run(pinnedTenant, () -> assertThatNoException().isThrownBy(() -> dataSource.getConnection().close()));
+        assertThat(tenantScope.pinnedTenant()).isNull();
     }
 
     @Test
@@ -72,7 +90,7 @@ class MultiTenantDataSourceConfigurationTest {
         MultiTenantDataSourceProperties properties = propertiesFrom(DEFAULT_TENANT_YAML);
         properties.setDefaultTenantId("missing");
 
-        assertThatThrownBy(() -> configuration.dataSource(targetDataSources(properties), properties, mock(ContextContainer.class)))
+        assertThatThrownBy(() -> configuration.dataSource(targetDataSources(properties), properties, mock(ContextContainer.class), new TenantScope()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("chenile.multids.defaultTenantId 'missing' is not present in chenile.multids.datasources");
     }

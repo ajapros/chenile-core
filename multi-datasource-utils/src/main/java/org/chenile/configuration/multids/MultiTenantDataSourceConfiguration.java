@@ -3,13 +3,14 @@ package org.chenile.configuration.multids;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.chenile.core.context.ContextContainer;
+import org.chenile.core.tenant.TenantScope;
+import org.chenile.multids.TenantRoutingDataSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
-import org.springframework.jdbc.datasource.lookup.AbstractRoutingDataSource;
 
 import javax.sql.DataSource;
 import java.util.LinkedHashMap;
@@ -43,21 +44,12 @@ public class MultiTenantDataSourceConfiguration {
     @Primary
     DataSource dataSource(@Autowired @Qualifier("multiTenantTargetDataSources") Map<String, DataSource> targetDataSources,
                           @Autowired MultiTenantDataSourceProperties properties,
-                          @Autowired ContextContainer contextContainer) {
+                          @Autowired ContextContainer contextContainer,
+                          @Autowired TenantScope tenantScope) {
         if (targetDataSources.isEmpty()) {
             throw new IllegalStateException("chenile.multids.datasources is empty or not configured");
         }
-        AbstractRoutingDataSource routingDataSource = new AbstractRoutingDataSource() {
-            @Override
-            protected Object determineCurrentLookupKey() {
-                String tenantId = contextContainer.getTenant();
-                if (tenantId == null) {
-                    return null;
-                }
-                tenantId = tenantId.trim();
-                return tenantId.isEmpty() ? null : tenantId;
-            }
-        };
+        TenantRoutingDataSource routingDataSource = new TenantRoutingDataSource(tenantScope, contextContainer);
         Map<Object, Object> target = new LinkedHashMap<>(targetDataSources);
         routingDataSource.setTargetDataSources(target);
         routingDataSource.setLenientFallback(false);

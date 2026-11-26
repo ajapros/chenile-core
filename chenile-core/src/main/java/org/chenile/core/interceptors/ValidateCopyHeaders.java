@@ -44,8 +44,19 @@ public class ValidateCopyHeaders extends BaseChenileInterceptor{
 		}
 	}
 
+	/**
+	 * Restores the caller's context afterwards instead of clearing it. A Chenile call made from inside
+	 * other work (an event raised by the outbox dispatcher, a local proxy call) must not wipe the
+	 * caller's tenant: a connection opened after the call would otherwise go to the wrong database.
+	 * For a request thread the saved context is empty, so this is the same as clearing it.
+	 */
 	@Override
-	protected void doPostProcessing(ChenileExchange exchange) {
-		contextContainer.clear();
+	public void execute(ChenileExchange exchange) throws Exception {
+		ContextContainer.ContextSnapshot callerContext = contextContainer.snapshot();
+		try {
+			super.execute(exchange);
+		} finally {
+			contextContainer.restore(callerContext);
+		}
 	}
 }
