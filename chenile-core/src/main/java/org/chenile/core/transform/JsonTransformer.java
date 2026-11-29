@@ -21,7 +21,9 @@ import java.util.Map;
 
 /**
  * Performs a transformation from JSON to the {@link ChenileExchange#getBodyType()} mentioned in the
- * {@link ChenileExchange}
+ * {@link ChenileExchange}<br/>
+ * This can potentially be replaced by one or more transformers as defined in chenile.transformer in
+ * chenile.properties <br/>
  *
  * @author Raja Shankar Kolluru
  */
