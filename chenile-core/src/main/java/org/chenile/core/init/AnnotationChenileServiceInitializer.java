@@ -70,6 +70,7 @@ public class AnnotationChenileServiceInitializer extends AbstractServiceInitiali
 		serviceDefinition.setId(annotation.value());
 		serviceDefinition.setMonolithName(serviceConfiguration.getMonolithName());
 		serviceDefinition.setRegisterInServiceRegistry(annotation.registerInServiceRegistry());
+		if (!annotation.description().isBlank()) serviceDefinition.setDescription(annotation.description());
 		if (!annotation.serviceSelector().isBlank()) {
 			serviceDefinition.setServiceSelector(annotation.serviceSelector());
 			configureServiceSelector(serviceDefinition);

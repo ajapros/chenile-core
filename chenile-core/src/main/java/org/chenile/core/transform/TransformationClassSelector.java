@@ -8,10 +8,21 @@ import org.chenile.core.model.ChenileServiceDefinition;
 import org.chenile.core.model.HttpBindingType;
 import org.chenile.core.model.OperationDefinition;
 import org.chenile.core.util.convert.ChenileTypeUtils;
+import org.chenile.core.polymorph.ChenilePolymorphProvider;
+import org.chenile.core.polymorph.ChenilePolymorphVariant;
+import org.chenile.core.polymorph.ChenilePolymorphVariant.BodyDiscriminator;
 import org.chenile.owiz.Command;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.lang.reflect.Type;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Selects the target Java type for the request body and stores it in
@@ -24,8 +35,9 @@ import java.lang.reflect.Type;
  *   <li>Otherwise, the static operation and BODY parameter metadata, resolved by
  *       {@link #setDefaultBodyType(ChenileExchange)}.</li>
  * </ol>
- * A registered selector owns the decision; the static fallback is used only when neither
- * selector is present. On the default path, the chosen {@link Type} is kept in a
+ * If a registered selector leaves the body type unset, the static metadata is used as a fallback
+ * too, unless {@code chenile.transform.selector-fallback=false}, in which case the body stays as it
+ * arrived (for example a raw string). On the default path, the chosen {@link Type} is kept in a
  * {@link TypeReference} so that parameterized request bodies, such as {@code List<MyRequest>},
  * retain their element type through JSON conversion. A configured selector is responsible for
  * setting the exchange body type. The following {@code Transformer} uses this type to convert
@@ -33,24 +45,122 @@ import java.lang.reflect.Type;
  * bound. Already-compatible decoded values are preserved, and ordinary Java object bodies are
  * passed through unchanged.
  *
+ * <p>For a polymorphic operation (one with variants, see {@link ChenilePolymorphProvider}), this step
+ * also records the variant of the request in {@link ChenileExchange#getPolymorphVariant()}, before any
+ * selector runs. The provider may resolve it itself; otherwise a variant matches when all its fixed
+ * parameter values equal the request's bound headers and path variables, and its body discriminator (if
+ * any) equals the body's top-level field. The body field is read with a streaming parser that stops at
+ * that field, so the body is not parsed twice. The variant with the most matching values wins; a tie is
+ * an error, and no match leaves the variant unset.</p>
+ *
  * @author Raja Shankar Kolluru
  */
 
 public class TransformationClassSelector extends BaseChenileInterceptor {
+    private final boolean selectorFallback;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public TransformationClassSelector() {
+        this(true);
+    }
+
+    /**
+     * @param selectorFallback whether to use the default body type when a registered selector sets none
+     *                         ({@code chenile.transform.selector-fallback})
+     */
+    public TransformationClassSelector(boolean selectorFallback) {
+        this.selectorFallback = selectorFallback;
+    }
 
     @Override
     public void doPreProcessing(ChenileExchange exchange) {
+        resolveVariant(exchange);
         // Has a body type selector been registered against the service definition or operation definition
         // if so invoke it
         Command<ChenileExchange> bts = obtainBodyTypeSelector(exchange);
-        if (bts != null) {
-            try {
-                bts.execute(exchange);
-            } catch (Exception e) {
-                throw new ServerException(ErrorCodes.BODY_TYPE_SELECTOR_ERROR.getSubError(), new Object[]{});
-            }
-        } else
+        if (bts == null) {
             setDefaultBodyType(exchange);
+            return;
+        }
+        try {
+            bts.execute(exchange);
+        } catch (Exception e) {
+            throw new ServerException(ErrorCodes.BODY_TYPE_SELECTOR_ERROR.getSubError(), new Object[]{});
+        }
+        if (exchange.getBodyType() == null && selectorFallback) setDefaultBodyType(exchange);
+    }
+
+    private void resolveVariant(ChenileExchange exchange) {
+        OperationDefinition od = exchange.getOperationDefinition();
+        List<ChenilePolymorphVariant> variants = od.getVariants();
+        if (variants == null || variants.isEmpty()) return;
+        ChenilePolymorphProvider provider = od.getPolymorphProvider();
+        ChenilePolymorphVariant variant = provider == null ? null : provider.resolveVariant(exchange, od);
+        exchange.setPolymorphVariant(variant != null ? variant : matchVariant(exchange, variants));
+    }
+
+    private ChenilePolymorphVariant matchVariant(ChenileExchange exchange, List<ChenilePolymorphVariant> variants) {
+        Map<String, String> bodyFields = new HashMap<>();
+        ChenilePolymorphVariant best = null;
+        int bestScore = -1;
+        boolean tie = false;
+        for (ChenilePolymorphVariant variant : variants) {
+            int score = score(exchange, variant, bodyFields);
+            if (score < 0 || score < bestScore) continue;
+            tie = score == bestScore;
+            if (score > bestScore) {
+                best = variant;
+                bestScore = score;
+            }
+        }
+        if (tie) {
+            throw new ServerException(ErrorCodes.AMBIGUOUS_POLYMORPH_REQUEST.getSubError(),
+                    new Object[]{exchange.getServiceDefinition().getId(), exchange.getOperationDefinition().getName(),
+                            best.name()});
+        }
+        return best;
+    }
+
+    /** The number of the variant's selecting values that the request matches, or -1 if any does not match. */
+    private int score(ChenileExchange exchange, ChenilePolymorphVariant variant, Map<String, String> bodyFields) {
+        int score = 0;
+        for (Map.Entry<String, Object> fixed : variant.fixedParameterValues().entrySet()) {
+            Object actual = exchange.getHeader(fixed.getKey());
+            if (actual == null || !String.valueOf(fixed.getValue()).equals(String.valueOf(actual))) return -1;
+            score++;
+        }
+        BodyDiscriminator discriminator = variant.bodyDiscriminator();
+        if (discriminator == null) return score;
+        String actual = bodyFields.computeIfAbsent(discriminator.field(),
+                field -> readTopLevelField(exchange.getBody(), field));
+        return discriminator.value().equals(actual) ? score + 1 : -1;
+    }
+
+    /**
+     * Reads one top-level field of the body without binding the whole body: a map is looked up, and JSON text
+     * is streamed only until the field is found. Returns null if the field is absent, not a scalar, or the body
+     * cannot be read (the transformers report unreadable bodies).
+     */
+    private String readTopLevelField(Object body, String field) {
+        if (body instanceof Map<?, ?> map) {
+            Object value = map.get(field);
+            return value == null ? null : String.valueOf(value);
+        }
+        String json = body instanceof String text ? text : body instanceof JsonNode node ? node.toString() : null;
+        if (json == null) return null;
+        try (JsonParser parser = objectMapper.createParser(json)) {
+            if (parser.nextToken() != JsonToken.START_OBJECT) return null;
+            while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
+                String name = parser.currentName();
+                JsonToken value = parser.nextToken();
+                if (value == null) return null;
+                if (field.equals(name)) return value.isScalarValue() ? parser.getValueAsString() : null;
+                parser.skipChildren();
+            }
+            return null;
+        } catch (JacksonException e) {
+            return null;
+        }
     }
 
     private Command<ChenileExchange> obtainBodyTypeSelector(ChenileExchange exchange) {

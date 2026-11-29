@@ -8,7 +8,7 @@ import org.chenile.core.context.ContextContainer;
 import org.chenile.core.entrypoint.ChenileEntryPoint;
 import org.chenile.core.model.ChenileConfiguration;
 import org.chenile.mcp.init.ChenileMCPInitializer;
-import org.chenile.mcp.model.ChenilePolymorphProvider;
+import org.chenile.core.init.ChenilePolymorphInitializer;
 import org.chenile.mcp.transport.ChenileMcpHeaderExtractor;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -20,7 +20,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.core.annotation.Order;
 
-import java.util.Map;
 
 
 @Configuration
@@ -31,10 +30,10 @@ public class ChenileMCPConfiguration {
     @Bean
     @DependsOn("httpAnnotationChenileServiceInitializer")
     public ChenileMCPInitializer chenileMCPInitializer(ChenileConfiguration chenileConfiguration,
-                                                       Map<String, ChenilePolymorphProvider> polymorphProviderMap,
+                                                       ChenilePolymorphInitializer chenilePolymorphInitializer,
                                                        ChenileEntryPoint chenileEntryPoint,
                                                        ContextContainer contextContainer){
-        return new ChenileMCPInitializer(mcpEnabled,chenileConfiguration,polymorphProviderMap,
+        return new ChenileMCPInitializer(mcpEnabled,chenileConfiguration,chenilePolymorphInitializer,
                 chenileEntryPoint,contextContainer);
     }
 

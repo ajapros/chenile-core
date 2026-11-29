@@ -1,13 +1,13 @@
 package org.chenile.mcp.test;
 
-import tools.jackson.core.type.TypeReference;
 import org.chenile.core.model.ChenileServiceDefinition;
 import org.chenile.core.model.OperationDefinition;
-import org.chenile.mcp.model.ChenilePolymorphProvider;
-import org.chenile.mcp.model.ChenilePolymorphVariant;
+import org.chenile.core.polymorph.ChenilePolymorphProvider;
+import org.chenile.core.polymorph.ChenilePolymorphVariant;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.lang.reflect.Type;
 import java.util.List;
 import java.util.Map;
 
@@ -43,15 +43,15 @@ public class TestMcpTestConfig {
                                                              OperationDefinition operationDefinition) {
                 return List.of(
                         new ChenilePolymorphVariant(
-                                "e1",
+                                variantName(operationDefinition, "e1"),
                                 "Event e1 variant",
-                                Map.of("eventPayload", new TypeReference<E1Payload>() {}),
+                                Map.<String, Type>of("eventPayload", E1Payload.class),
                                 Map.of(),
                                 Map.of("eventPayload", "Payload for event e1"),
                                 Map.of("eventId", "e1")
                         ),
                         new ChenilePolymorphVariant(
-                                "e2",
+                                variantName(operationDefinition, "e2"),
                                 "Event e2 variant",
                                 Map.of(),
                                 Map.of("eventPayload", """

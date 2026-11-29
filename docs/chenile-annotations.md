@@ -115,6 +115,14 @@ is not implicitly treated as a body. Mark the body parameter explicitly with
 headless controller can therefore be used by events, schedulers, file watchers, or a
 serverless adapter without depending on `chenile-http`.
 
+`@ChenileOperation` also carries the operation's transport-neutral contract:
+`contractName` (its name in MCP, OpenAPI and the registry; default
+`<serviceId>_<operationName>`) and `description` (default: the service's
+`@ChenileController(description = ...)`, else generated text). It may be placed on an
+HTTP controller method for these two attributes only; there it creates no operation.
+`@ChenilePolymorph("beanName")` (`org.chenile.core.polymorph`) names the provider of
+a polymorphic operation's variants; see `docs/adr/0001-polymorphic-contracts.md`.
+
 The shared `OperationDefinitionProducerBase` in `chenile-core` resolves the
 transport-neutral method metadata: `@ChenileBody`, subscriptions, body-type
 selectors, interceptors, and Chenile extensions. HTTP's `SpringMvcMappingProducer`

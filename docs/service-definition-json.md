@@ -106,6 +106,10 @@ Optional Spring bean name for a `HealthChecker`.
 
 Optional service-level interceptor bean names. These are resolved into real command instances and later returned by `serviceSpecificProcessorsInterpolation`.
 
+### `description`
+
+Optional description of the service, used as the default description of its operations.
+
 ### `operations`
 
 The list of operation definitions for the service.
@@ -196,6 +200,15 @@ Operation-specific interceptor bean names. These are resolved to command instanc
 An optional list of bean names used to dynamically determine the effective body type at runtime.
 
 This is used for operations where the input type depends on headers or other exchange metadata.
+
+If one of these selectors implements `ChenilePolymorphProvider`, the operation is polymorphic: its variants are listed
+at startup and published to MCP, OpenAPI and the registry.
+
+### `contractName`, `description` and `polymorph`
+
+Optional. `contractName` is the operation's name in every published contract (default `<serviceId>_<operationName>`);
+`description` describes it (default: the service's top-level `"description"`, else generated text). `polymorph` names a
+`ChenilePolymorphProvider` bean that lists the operation's variants, the JSON equivalent of `@ChenilePolymorph`.
 
 ### `eventSubscribedTo`
 

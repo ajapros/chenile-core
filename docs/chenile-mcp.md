@@ -31,10 +31,8 @@ This annotation can be placed at:
 - service/controller level
 - operation/method level
 
-It currently has only two fields:
-
-- `name`
-- `description`
+It is a marker with no attributes. The tool name and description come from the operation's transport-neutral
+contract (see below), not from this annotation.
 
 If a service has `@ChenileMCP`, all of its operations are eligible for MCP exposure.
 
@@ -48,6 +46,8 @@ The main registration logic is in:
 
 At application startup it:
 
+1. asks chenile-core's `ChenilePolymorphInitializer` to resolve contract names, descriptions and polymorph variants
+   (it also runs on its own once all singletons exist)
 1. iterates through `chenileConfiguration.getServices()`
 2. checks each `ChenileServiceDefinition` for service-level `@ChenileMCP`
 3. checks each `OperationDefinition` for operation-level `@ChenileMCP`
@@ -61,16 +61,20 @@ Because the initializer is a Spring bean implementing `ToolCallbackProvider`, Sp
 
 For a non-polymorphic method, one Chenile operation becomes one MCP tool.
 
-The tool name comes from:
+The tool name is the operation's **contract name**:
 
-- `@ChenileMCP.name()` if present
+- `@ChenileOperation(contractName = "...")` on the method (allowed on HTTP controller methods for this purpose), or
+  JSON `"contractName"`
 - otherwise `serviceId_operationName`
 
-The description comes from:
+The description is the operation's description:
 
-- `@ChenileMCP.description()`
-- otherwise `OperationDefinition.description`
+- `@ChenileOperation(description = "...")`, or JSON `"description"`
+- otherwise the service's description (`@ChenileController(description = "...")`, JSON `"description"`)
 - otherwise a generated fallback based on service id and operation name
+
+chenile-core resolves both at startup and stores them on the `OperationDefinition`, so OpenAPI and the service
+registry can use the same names.
 
 The tool input schema is derived from Chenile parameter metadata:
 
@@ -100,13 +104,17 @@ It is responsible for:
 
 This keeps MCP registration aligned with Chenile’s own invocation model instead of creating a separate execution path.
 
-## `@ChenilePolymorph`
+## Polymorphic operations
 
-[`ChenilePolymorph.java`](/Users/rajashankarkolluru/Documents/framework/chenile-core/chenile-mcp/src/main/java/org/chenile/mcp/model/ChenilePolymorph.java)
+Polymorphism is a chenile-core concept (package `org.chenile.core.polymorph`), not an MCP one: the same variants
+type each request in the chenile-highway and are published to MCP, OpenAPI and the registry. See ADR 0001
+(`docs/adr/0001-polymorphic-contracts.md`).
 
-This is a method-level annotation.
+An operation is polymorphic when either:
 
-It marks an MCP-enabled Chenile operation as polymorphic.
+- it carries `@ChenilePolymorph("beanName")` (JSON: `"polymorph": "beanName"`), naming a `ChenilePolymorphProvider`; or
+- its body type selector implements `ChenilePolymorphProvider` (for example `SubclassBodyTypeSelector`, which lists one
+  variant per subclass registered in `SubclassRegistry`).
 
 A polymorphic method is one where the exposed MCP tool shape depends on a combination of parameter values and parameter types.
 
@@ -129,32 +137,30 @@ So the single Chenile operation becomes two MCP tools.
 
 ## Polymorph provider contract
 
-Polymorphic expansion is driven by:
+- `org.chenile.core.polymorph.ChenilePolymorphProvider` returns the operation's `ChenilePolymorphVariant`s. Variants are
+  computed once at startup and stored on `OperationDefinition.getVariants()`; MCP never calls a provider itself.
+- `org.chenile.core.polymorph.ChenilePolymorphVariant` carries:
+  - `name`: the variant's complete name, used as the MCP tool name. Build it with the provider's default helper
+    `variantName(operationDefinition, suffix)`, which gives `<contractName>_<suffix>` (by default
+    `<serviceId>_<operation>_<suffix>`), or return any other name;
+  - `description` (defaults to the operation's description);
+  - `parameterTypes`, `parameterSchemas`, `parameterDescriptions`;
+  - `fixedParameterValues`;
+  - `bodyDiscriminator` (subclass polymorphism: a body field and value);
+  - `authorities` (needed to invoke the variant; empty means the operation's own).
 
-- [`ChenilePolymorphProvider.java`](/Users/rajashankarkolluru/Documents/framework/chenile-core/chenile-mcp/src/main/java/org/chenile/mcp/model/ChenilePolymorphProvider.java)
-- [`ChenilePolymorphVariant.java`](/Users/rajashankarkolluru/Documents/framework/chenile-core/chenile-mcp/src/main/java/org/chenile/mcp/model/ChenilePolymorphVariant.java)
-
-`@ChenilePolymorph("beanName")` points to a Spring bean implementing `ChenilePolymorphProvider`.
-
-That provider returns a list of `ChenilePolymorphVariant` objects.
-
-Each variant can specify:
-
-- `nameSuffix`
-- `description`
-- `parameterTypes`
-- `fixedParameterValues`
+Variant names must be unique in an operation, and no two variants may have the same selecting values; both are
+checked at startup.
 
 ### `parameterTypes`
 
-This map overrides the Java type used for a named parameter in the MCP tool schema and invocation.
-
-It now uses `TypeReference<?>` rather than raw `Class<?>`, so variant registrations can describe generic types as well as simple classes.
+This map overrides the Java type used for a named parameter in the MCP tool schema. It holds
+`java.lang.reflect.Type`, so generic types can be described as well as simple classes.
 
 Example:
 
 ```java
-Map.of("eventPayload", new TypeReference<E1Payload>() {})
+Map.<String, Type>of("eventPayload", E1Payload.class)
 ```
 
 ### `fixedParameterValues`
@@ -181,8 +187,9 @@ The test module includes a concrete example:
 
 The controller exposes:
 
-- one normal MCP tool: `simpleTool`
-- one polymorphic MCP operation: `fooTool`
+- one normal MCP tool: `simpleTool` (`@ChenileOperation(contractName = "simpleTool")`)
+- one polymorphic MCP operation: `fooTool` (`@ChenileOperation(contractName = "fooTool")` plus
+  `@ChenilePolymorph("testPolymorphProvider")`)
 
 The polymorph provider expands `fooTool` into:
 

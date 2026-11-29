@@ -11,11 +11,14 @@ import java.util.Set;
 
 import org.chenile.core.context.ChenileExchange;
 import org.chenile.core.context.ContextContainer;
+import org.chenile.core.polymorph.ChenilePolymorphProvider;
+import org.chenile.core.polymorph.ChenilePolymorphVariant;
 import org.chenile.owiz.Command;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
  * Contains details about the particular operation of a service. Operations are methods in a service
@@ -428,6 +431,53 @@ public class OperationDefinition {
 	@SuppressWarnings("unchecked")
 	public <T extends Annotation> T getExtensionAsAnnotation(Class<T> klass) {
 		return (T)extensionsAsAnnotation.get(klass);
+	}
+
+	/**
+	 * The operation's canonical name in every published contract (MCP tool name, OpenAPI operation id,
+	 * registry). Set explicitly with {@code @ChenileOperation(contractName=...)} or JSON
+	 * <code>"contractName"</code>; otherwise resolved at startup to <code>&lt;serviceId&gt;_&lt;operationName&gt;</code>.
+	 */
+	protected String contractName;
+	/** Name of the explicit polymorph provider bean ({@code @ChenilePolymorph} or JSON <code>"polymorph"</code>). */
+	protected String polymorph;
+	private List<ChenilePolymorphVariant> variants = List.of();
+	private ChenilePolymorphProvider polymorphProvider;
+
+	public String getContractName() {
+		return contractName;
+	}
+
+	public void setContractName(String contractName) {
+		this.contractName = contractName;
+	}
+
+	public String getPolymorph() {
+		return polymorph;
+	}
+
+	public void setPolymorph(String polymorph) {
+		this.polymorph = polymorph;
+	}
+
+	/** The variants of a polymorphic operation, computed at startup. Empty if the operation is not polymorphic. */
+	@JsonProperty(access = JsonProperty.Access.READ_ONLY)
+	public List<ChenilePolymorphVariant> getVariants() {
+		return variants;
+	}
+
+	public void setVariants(List<ChenilePolymorphVariant> variants) {
+		this.variants = variants == null ? List.of() : variants;
+	}
+
+	/** The provider that listed the variants; it may also resolve the variant of a request. */
+	@JsonIgnore
+	public ChenilePolymorphProvider getPolymorphProvider() {
+		return polymorphProvider;
+	}
+
+	public void setPolymorphProvider(ChenilePolymorphProvider polymorphProvider) {
+		this.polymorphProvider = polymorphProvider;
 	}
 
 }

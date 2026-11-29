@@ -90,6 +90,9 @@ public class ChenileCoreConfiguration {
 	@Value("${chenile.exception.handler:chenileExceptionHandler}")
 	private String exceptionHandlerName;
 
+	@Value("${chenile.transform.selector-fallback:true}")
+	private boolean selectorFallback;
+
 	@Value("${chenile.transformers:jsonTransformer}")
 	private String transformerNames;
 	
@@ -246,8 +249,16 @@ public class ChenileCoreConfiguration {
     }
     
     @Bean public TransformationClassSelector transformationClassSelector() {
-    	return new TransformationClassSelector();
+		return new TransformationClassSelector(selectorFallback);
     }
+
+	/**
+	 * Resolves every operation's contract name and description, and the variants of polymorphic operations,
+	 * at startup.
+	 */
+	@Bean public ChenilePolymorphInitializer chenilePolymorphInitializer(ChenileConfiguration chenileConfiguration) {
+		return new ChenilePolymorphInitializer(chenileConfiguration, applicationContext);
+	}
    
 	@Bean public EventProcessor chenileEventProcessor() {
 		return new EventProcessor();

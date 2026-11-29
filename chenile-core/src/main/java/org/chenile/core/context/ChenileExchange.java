@@ -16,6 +16,7 @@ import org.chenile.core.interceptors.ServiceInvoker;
 import org.chenile.core.model.ChenileServiceDefinition;
 import org.chenile.core.model.LogWriter;
 import org.chenile.core.model.OperationDefinition;
+import org.chenile.core.polymorph.ChenilePolymorphVariant;
 import org.chenile.core.util.MethodUtils;
 import org.chenile.owiz.Command;
 import org.chenile.owiz.impl.ChainContext;
@@ -99,6 +100,8 @@ public class ChenileExchange implements Serializable, ChainContextContainer<Chen
 	 * All incoming JSONs (and other type of strings) are converted into the body type specified here
 	 */
 	private TypeReference<?> bodyType;
+	/** The polymorph variant of this request, resolved in the typing step. Null if the operation is not polymorphic. */
+	private transient ChenilePolymorphVariant polymorphVariant;
 	/**
 	 * An object internally used by {@link ServiceInvoker} to invoke the API.
 	 */
@@ -322,6 +325,14 @@ public class ChenileExchange implements Serializable, ChainContextContainer<Chen
 	@Override
 	public void setChainContext(ChainContext<ChenileExchange> chainContext) {
 		this.chainContext = chainContext;
+	}
+
+	public ChenilePolymorphVariant getPolymorphVariant() {
+		return polymorphVariant;
+	}
+
+	public void setPolymorphVariant(ChenilePolymorphVariant polymorphVariant) {
+		this.polymorphVariant = polymorphVariant;
 	}
 
 	public TypeReference<?> getBodyType() {

@@ -2,12 +2,14 @@ package org.chenile.core.init;
 
 import org.chenile.core.annotation.ChenileAnnotation;
 import org.chenile.core.annotation.ChenileBody;
+import org.chenile.core.annotation.ChenileOperation;
 import org.chenile.core.context.ChenileExchange;
 import org.chenile.core.event.SubscribeTo;
 import org.chenile.core.model.ChenileServiceDefinition;
 import org.chenile.core.model.HttpBindingType;
 import org.chenile.core.model.OperationDefinition;
 import org.chenile.core.model.ParamDefinition;
+import org.chenile.core.polymorph.ChenilePolymorph;
 import org.chenile.http.annotation.BodyTypeSelector;
 import org.chenile.http.annotation.EventsSubscribedTo;
 import org.chenile.http.annotation.InterceptedBy;
@@ -94,7 +96,23 @@ public class OperationDefinitionProducerBase {
 		processInterceptedBy(method, operation);
 		processBodyTypeSelector(method, operation);
 		processEventsSubscribedTo(method, operation);
+		processContract(method, operation);
 		collectChenileAnnotations(method, operation);
+	}
+
+	/**
+	 * Reads the transport-neutral contract attributes: the contract name and description from
+	 * {@link ChenileOperation} (also allowed on HTTP controller methods for this purpose), and the
+	 * explicit polymorph provider from {@link ChenilePolymorph}.
+	 */
+	private void processContract(Method method, OperationDefinition operation) {
+		ChenileOperation chenileOperation = method.getAnnotation(ChenileOperation.class);
+		if (chenileOperation != null) {
+			if (!chenileOperation.contractName().isBlank()) operation.setContractName(chenileOperation.contractName());
+			if (!chenileOperation.description().isBlank()) operation.setDescription(chenileOperation.description());
+		}
+		ChenilePolymorph polymorph = method.getAnnotation(ChenilePolymorph.class);
+		if (polymorph != null) operation.setPolymorph(polymorph.value());
 	}
 
 	@SuppressWarnings("unchecked")

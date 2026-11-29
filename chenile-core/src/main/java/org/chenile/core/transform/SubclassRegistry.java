@@ -5,8 +5,10 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.TreeMap;
 
 
 /**
@@ -38,6 +40,17 @@ public class SubclassRegistry {
     public <T> void  addSubclass(Class<?> superClass, String type, Class<? extends T> subClass ){
         Map<String, Class<?>> map = registry.computeIfAbsent(superClass, k -> new HashMap<>());
         map.put(type,subClass);
+    }
+
+    /**
+     * The subclasses registered for a superclass, keyed by their type value and sorted by it.
+     * @param superClass the superclass
+     * @return an unmodifiable map of type value to subclass; empty if none is registered
+     */
+    public Map<String, Class<?>> getSubclasses(Class<?> superClass) {
+        Map<String, Class<?>> map = registry.get(superClass);
+        if (map == null) return Map.of();
+        return Collections.unmodifiableMap(new TreeMap<>(map));
     }
 
     /**

@@ -311,4 +311,15 @@ public class ChenileServiceDefinition  {
 	public void setTrajectoryOverrides(Map<String,TrajectoryOverride> trajectoryOverrides) {
 		this.trajectoryOverrides = trajectoryOverrides;
 	}
+
+	/** A description of the service, used as the default description of its operations. */
+	private String description;
+
+	public String getDescription() {
+		return description;
+	}
+
+	public void setDescription(String description) {
+		this.description = description;
+	}
 }

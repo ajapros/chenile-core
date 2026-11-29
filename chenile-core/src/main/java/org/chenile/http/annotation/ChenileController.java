@@ -39,4 +39,7 @@ public @interface ChenileController {
 	 * Registry. It is always registered locally in {@code ChenileConfiguration}.
 	 */
 	boolean registerInServiceRegistry() default true;
+
+	/** A description of the service, used as the default description of its operations. */
+	String description() default "";
 }
