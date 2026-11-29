@@ -1,7 +1,7 @@
 package org.chenile.mcp.test;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import io.modelcontextprotocol.common.McpTransportContext;
 import org.chenile.core.context.HeaderUtils;
 import org.chenile.mcp.constants.Constants;
@@ -106,9 +106,8 @@ public class TestChenileMcp {
             if (node.has("required")) {
                 return true;
             }
-            var fields = node.fields();
-            while (fields.hasNext()) {
-                if (containsRequired(fields.next().getValue())) {
+            for (var field : node.properties()) {
+                if (containsRequired(field.getValue())) {
                     return true;
                 }
             }

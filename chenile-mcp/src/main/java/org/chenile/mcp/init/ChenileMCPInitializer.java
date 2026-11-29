@@ -1,8 +1,5 @@
 package org.chenile.mcp.init;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.core.type.TypeReference;
 import org.chenile.core.context.ContextContainer;
 import org.chenile.core.entrypoint.ChenileEntryPoint;
 import org.chenile.core.init.ChenilePolymorphInitializer;
@@ -12,6 +9,7 @@ import org.chenile.core.model.HttpBindingType;
 import org.chenile.core.model.OperationDefinition;
 import org.chenile.core.model.ParamDefinition;
 import org.chenile.core.polymorph.ChenilePolymorphVariant;
+import org.chenile.core.schema.ChenileJsonSchemaGenerator;
 import org.chenile.core.util.MethodUtils;
 import org.chenile.mcp.model.ChenileMCP;
 import org.chenile.mcp.model.ChenileToolCallback;
@@ -22,8 +20,12 @@ import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.definition.DefaultToolDefinition;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.tool.metadata.ToolMetadata;
+import org.springframework.ai.util.json.schema.JsonSchemaUtils;
 import org.springframework.ai.tool.method.MethodToolCallback;
 import org.springframework.beans.factory.InitializingBean;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
@@ -51,18 +53,21 @@ public class ChenileMCPInitializer implements ToolCallbackProvider, Initializing
     private final ContextContainer contextContainer;
 
     private final ChenilePolymorphInitializer polymorphInitializer;
+    private final ChenileJsonSchemaGenerator schemaGenerator;
 
     private final List<ToolCallback> toolCallbacks = new ArrayList<>();
     final boolean chenileMcpEnabled;
 
     public ChenileMCPInitializer(boolean enabled, ChenileConfiguration chenileConfiguration,
-                                 ChenilePolymorphInitializer polymorphInitializer, ChenileEntryPoint chenileEntryPoint,
+                                 ChenilePolymorphInitializer polymorphInitializer,
+                                 ChenileJsonSchemaGenerator schemaGenerator, ChenileEntryPoint chenileEntryPoint,
                                  ContextContainer contextContainer){
         this.chenileConfiguration = chenileConfiguration;
         this.chenileEntryPoint = chenileEntryPoint;
         this.contextContainer = contextContainer;
         this.chenileMcpEnabled = enabled;
         this.polymorphInitializer = polymorphInitializer;
+        this.schemaGenerator = schemaGenerator;
     }
 
     @Override
@@ -123,13 +128,61 @@ public class ChenileMCPInitializer implements ToolCallbackProvider, Initializing
                 .description(augmentDescription(
                         polymorphVariant == null ? operationDefinition.getDescription() : polymorphVariant.description(),
                         operationDefinition, polymorphVariant, method))
-                .inputSchema(ChenileToolCallback.buildInputSchema(toolParameters))
+                .inputSchema(buildInputSchema(toolParameters))
                 .build();
         ToolMetadata toolMetadata = ToolMetadata.builder().returnDirect(false).build();
         toolCallbacks.add(new ChenileToolCallback(toolDefinition, toolMetadata, chenileEntryPoint, contextContainer,
                 serviceDefinition, operationDefinition, toolParameters));
         logger.info("Registered MCP tool {} for Chenile operation {}.{}",
                 toolDefinition.name(), serviceDefinition.getId(), operationDefinition.getName());
+    }
+
+    /**
+     * The tool's input schema: one property per parameter that is not fixed by a polymorph variant, from the
+     * variant's explicit schema or else from {@link ChenileJsonSchemaGenerator}. Definitions of referenced types are
+     * hoisted to the root so that their references resolve, and no field is marked required.
+     */
+    private String buildInputSchema(List<ChenileToolCallback.ChenileToolParameter> parameters) {
+        ObjectNode root = OBJECT_MAPPER.createObjectNode();
+        root.put("type", "object");
+        ObjectNode properties = root.putObject("properties");
+        ObjectNode definitions = OBJECT_MAPPER.createObjectNode();
+        for (ChenileToolCallback.ChenileToolParameter parameter : parameters) {
+            if (parameter.fixedValue() != null) continue;
+            ObjectNode schemaNode = parameterSchema(parameter);
+            if (schemaNode.get("$defs") instanceof ObjectNode parameterDefinitions) {
+                definitions.setAll(parameterDefinitions);
+                schemaNode.remove("$defs");
+            }
+            if (parameter.description() != null && !parameter.description().isBlank()) {
+                schemaNode.put("description", parameter.description());
+            }
+            properties.set(parameter.name(), schemaNode);
+        }
+        if (!definitions.isEmpty()) root.set("$defs", definitions);
+        removeRequiredFields(root);
+        return JsonSchemaUtils.ensureValidInputSchema(root.toString());
+    }
+
+    private ObjectNode parameterSchema(ChenileToolCallback.ChenileToolParameter parameter) {
+        if (parameter.schema() == null || parameter.schema().isBlank()) {
+            return schemaGenerator.generate(parameter.type() == null ? Object.class : parameter.type());
+        }
+        try {
+            return (ObjectNode) OBJECT_MAPPER.readTree(parameter.schema());
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Invalid JSON schema for MCP parameter " + parameter.name(), e);
+        }
+    }
+
+    /** MCP callers may omit any field, so no "required" lists are published. */
+    private void removeRequiredFields(JsonNode node) {
+        if (node instanceof ObjectNode objectNode) {
+            objectNode.remove("required");
+            objectNode.properties().forEach(entry -> removeRequiredFields(entry.getValue()));
+            return;
+        }
+        if (node != null && node.isArray()) node.forEach(this::removeRequiredFields);
     }
 
     private boolean hasMultiPartParams(OperationDefinition operationDefinition) {
@@ -242,7 +295,7 @@ public class ChenileMCPInitializer implements ToolCallbackProvider, Initializing
             toolParameters.add(new ChenileToolCallback.ChenileToolParameter(
                     paramDefinition.getName(),
                     effectiveParameterDescription(paramDefinition, parameterDescriptions),
-                    toJackson2(effectiveType),
+                    effectiveType,
                     explicitSchema,
                     fixedValues.get(paramDefinition.getName()),
                     paramDefinition.getType()
@@ -260,33 +313,14 @@ public class ChenileMCPInitializer implements ToolCallbackProvider, Initializing
         return paramDefinition.getDescription();
     }
 
-    /**
-     * Wraps a type in the Jackson 2 TypeReference that Spring AI's schema generation expects.
-     */
-    private TypeReference<?> toJackson2(Type type) {
-        if (type == null) {
-            return null;
-        }
-        return new TypeReference<Object>() {
-            @Override
-            public Type getType() {
-                return type;
-            }
-
-            @Override
-            public String toString() {
-                return type.getTypeName();
-            }
-        };
-    }
-
     private boolean schemaCompatibleWithType(String explicitSchema, Type effectiveType) {
         if (explicitSchema == null || explicitSchema.isBlank() || effectiveType == null) {
             return true;
         }
         try {
             JsonNode schemaNode = OBJECT_MAPPER.readTree(explicitSchema);
-            String schemaType = schemaNode.path("type").asText(null);
+            JsonNode typeNode = schemaNode.get("type");
+            String schemaType = typeNode == null || !typeNode.isValueNode() ? null : typeNode.asString();
             if (schemaType == null || schemaType.isBlank()) {
                 return true;
             }

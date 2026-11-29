@@ -1,9 +1,5 @@
 package org.chenile.mcp.model;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.chenile.base.response.GenericResponse;
 import org.chenile.core.context.ChenileExchange;
 import org.chenile.core.context.ContextContainer;
@@ -25,8 +21,9 @@ import org.springframework.ai.tool.execution.DefaultToolCallResultConverter;
 import org.springframework.ai.tool.execution.ToolCallResultConverter;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.ai.tool.metadata.ToolMetadata;
-import org.springframework.ai.util.json.schema.JsonSchemaGenerator;
-import org.springframework.ai.util.json.schema.JsonSchemaUtils;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.JsonNodeType;
 
 import java.lang.reflect.Type;
 import java.util.List;
@@ -155,9 +152,10 @@ public class ChenileToolCallback implements ToolCallback {
         }
         HttpBindingType binding = parameter.binding() == null ? HttpBindingType.BODY : parameter.binding();
         switch (binding) {
-            case BODY -> exchange.setBody(valueNode.isTextual() ? valueNode.asText() : valueNode.toString());
+            case BODY -> exchange.setBody(valueNode.getNodeType() == JsonNodeType.STRING
+                    ? valueNode.asString() : valueNode.toString());
             case HEADER -> exchange.setHeader(parameter.name(), asHeaderValue(valueNode));
-            case HEADERS -> valueNode.fields().forEachRemaining(entry ->
+            case HEADERS -> valueNode.properties().forEach(entry ->
                     exchange.setHeader(entry.getKey(), asHeaderValue(entry.getValue())));
             default -> throw new ToolExecutionException(toolDefinition,
                     new IllegalArgumentException("Binding " + binding + " is not supported by MCP for parameter "
@@ -166,7 +164,7 @@ public class ChenileToolCallback implements ToolCallback {
     }
 
     private String asHeaderValue(JsonNode node) {
-        return node.isValueNode() ? node.asText() : node.toString();
+        return node.isValueNode() ? node.asString() : node.toString();
     }
 
     private Object payload(Object response) {
@@ -188,56 +186,7 @@ public class ChenileToolCallback implements ToolCallback {
         return exchange.getException().getMessage();
     }
 
-    public static String buildInputSchema(List<ChenileToolParameter> parameters) {
-        ObjectNode root = OBJECT_MAPPER.createObjectNode();
-        root.put("type", "object");
-        ObjectNode properties = root.putObject("properties");
-        for (ChenileToolParameter parameter : parameters) {
-            if (parameter.fixedValue() != null) {
-                continue;
-            }
-            JsonNode schemaNode;
-            try {
-                if (parameter.schema() != null && !parameter.schema().isBlank()) {
-                    schemaNode = OBJECT_MAPPER.readTree(parameter.schema());
-                } else {
-                    Type parameterType = parameter.type() == null ? Object.class : parameter.type().getType();
-                    logger.info("Parameter type = {}",parameterType);
-                    schemaNode = OBJECT_MAPPER.readTree(JsonSchemaGenerator.generateForType(parameterType));
-                }
-            } catch (Exception e) {
-                throw new RuntimeException("Error generating schema for " + parameter.name(), e);
-            }
-            if (parameter.description() != null && !parameter.description().isBlank()
-                    && schemaNode instanceof ObjectNode schemaObject) {
-                schemaObject.put("description", parameter.description());
-            }
-            properties.set(parameter.name(), schemaNode);
-        }
-        removeRequiredFields(root);
-        logger.info("Generating input Schema = {}",root.toPrettyString());
-        return JsonSchemaUtils.ensureValidInputSchema(root.toString());
-    }
-
-    /**
-     * By default all fields are marked as required. We need to remove that from the schema manually
-     * @param node
-     */
-    private static void removeRequiredFields(JsonNode node) {
-        if (node == null) {
-            return;
-        }
-        if (node instanceof ObjectNode objectNode) {
-            objectNode.remove("required");
-            objectNode.fields().forEachRemaining(entry -> removeRequiredFields(entry.getValue()));
-            return;
-        }
-        if (node.isArray()) {
-            node.forEach(ChenileToolCallback::removeRequiredFields);
-        }
-    }
-
-    public record ChenileToolParameter(String name, String description, TypeReference<?> type, String schema,
+    public record ChenileToolParameter(String name, String description, Type type, String schema,
                                        Object fixedValue, HttpBindingType binding) {
     }
 }

@@ -28,6 +28,7 @@ import org.chenile.core.service.InfoHealthChecker;
 import org.chenile.core.transform.SubclassBodyTypeSelector;
 import org.chenile.core.transform.SubclassRegistry;
 import org.chenile.core.transform.TransformationClassSelector;
+import org.chenile.core.schema.ChenileJsonSchemaGenerator;
 import org.chenile.core.transform.JsonTransformer;
 import org.chenile.owiz.BeanFactoryAdapter;
 import org.chenile.owiz.Command;
@@ -258,6 +259,11 @@ public class ChenileCoreConfiguration {
 	 */
 	@Bean public ChenilePolymorphInitializer chenilePolymorphInitializer(ChenileConfiguration chenileConfiguration) {
 		return new ChenilePolymorphInitializer(chenileConfiguration, applicationContext);
+	}
+
+	/** The JSON Schema (Draft 2020-12) generator shared by MCP, OpenAPI and the service registry. */
+	@Bean public ChenileJsonSchemaGenerator chenileJsonSchemaGenerator() {
+		return new ChenileJsonSchemaGenerator();
 	}
    
 	@Bean public EventProcessor chenileEventProcessor() {

@@ -2,12 +2,15 @@ package org.chenile.configuration.http;
 
 
 
+import org.chenile.core.init.ChenilePolymorphInitializer;
 import org.chenile.core.model.ChenileConfiguration;
+import org.chenile.core.schema.ChenileJsonSchemaGenerator;
 import org.chenile.http.handler.ControllerSupport;
 import org.chenile.http.init.HttpAnnotationChenileServiceInitializer;
 import org.chenile.http.init.AnnotationTrajectoryInitializer;
 import org.chenile.http.init.HttpModuleBuilder;
 import org.chenile.http.init.TrajectoryPostprocessor;
+import org.chenile.http.openapi.ChenileOpenApiCustomizer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -51,6 +54,15 @@ public class UrlMappingConfiguration {
 	@Bean
 	public AnnotationTrajectoryInitializer annotationTrajectoryInitializer() {
 		return new AnnotationTrajectoryInitializer();
+	}
+
+	/** Publishes contract names, descriptions and polymorph variants of Chenile operations in the OpenAPI document. */
+	@Bean
+	public ChenileOpenApiCustomizer chenileOpenApiCustomizer(ChenileConfiguration chenileConfiguration,
+			ChenileJsonSchemaGenerator chenileJsonSchemaGenerator,
+			ChenilePolymorphInitializer chenilePolymorphInitializer) {
+		return new ChenileOpenApiCustomizer(chenileConfiguration, chenileJsonSchemaGenerator,
+				chenilePolymorphInitializer);
 	}
     
 }

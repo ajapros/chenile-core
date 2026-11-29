@@ -136,10 +136,7 @@ consumer reads the result instead of working it out again.
 
 - **Authorities on the variant.** `ChenilePolymorphVariant` gains an optional `authorities` component (a list of
   authority names). Empty means "use the operation's authorities". `StmBodyTypeSelector` fills it from each event's
-  `acls` metadata. When an event has no `acls` and the default ACL is enabled (`isDefaultAclRequired`, as today), the
-  variant gets `<defaultBeanName>_<eventId>` (lower-cased), where the default bean name is the service's configured
-  implementation bean. That is exactly the string `StmAuthoritiesBuilder` produces today when no selector or
-  trajectory is involved, so existing role grants keep working, and it is known at startup. `QueryPolymorph` fills it from `QueryMetadata.getAcls()`. The provider that knows the variants is the
+  `acls` metadata, or with the default ACL when that is enabled (see resolved decision 6). `QueryPolymorph` fills it from `QueryMetadata.getAcls()`. The provider that knows the variants is the
   only thing that knows their ACLs.
 - **Deterministic variant resolution and body-discriminator safety.** Besides `bodyType`, `TransformationClassSelector`
   records which variant this request is, `exchange.getPolymorphVariant()`, by matching the variant's fixed parameter
@@ -160,10 +157,7 @@ consumer reads the result instead of working it out again.
     definitions—overrides a default method, `ChenilePolymorphProvider.resolveVariant(exchange, operation)`.
 - **One authorities supplier for every polymorphic operation.** chenile-security gets a generic supplier that
   returns the resolved variant's authorities, and the operation's `@SecurityConfig` authorities when the variant
-  has none. For a workflow event that relies on the default ACL, the supplier computes `<serviceReferenceId>_<eventId>`
-  from the bean actually selected (`constructServiceReference` has run by then). That equals the published value
-  unless a trajectory or `ServiceSelector` picked a different bean, in which case the selected bean's string is
-  enforced, as today. `SecurityInterceptor` is an operation-specific interceptor, which runs after the typing step, so the
+  has none. (Implemented in phase 3 inside `SecurityConfigServiceImpl` rather than as a separate supplier bean.) `SecurityInterceptor` is an operation-specific interceptor, which runs after the typing step, so the
   variant is always known by then. `StmAuthoritiesBuilder` and the `queryAuthorities` lambda are removed. (A
   deployable-wide pre-processor runs *before* typing and cannot see the variant; security that depends on the
   variant must not be a pre-processor.)
@@ -179,10 +173,11 @@ consumer reads the result instead of working it out again.
   reduced to a marker that exposes the service or operation over MCP. The resolved name and description are stored
   on the `OperationDefinition` and on each variant.
 - **Published the same way everywhere.** MCP uses the resolved name and description for tool names and
-  descriptions, and knows each tool's authorities. Filtering `tools/list` by the caller is the goal (see open
-  questions): when security is configured, a caller sees only the tools they hold the authorities for, and an
-  anonymous caller sees only tools that need none; all tools are listed only when security is not configured. Calls
-  are always authorized by `SecurityInterceptor`, so filtering is about usability, not enforcement. OpenAPI uses the same name as
+  descriptions, and knows each tool's authorities. `tools/list` lists every tool to every caller for now: the MCP
+  Java SDK 2.0.0 has no per-session tool list (see open questions). Calls are always authorized by
+  `SecurityInterceptor`, so this affects usability, not enforcement. If filtering becomes possible, the rule is: with
+  security configured, a caller sees only the tools they hold the authorities for and an anonymous caller only tools
+  that need none; all tools are listed only when security is not configured. OpenAPI uses the same name as
   the operation id and the description as the summary, and documents the authorities per variant (an
   `x-chenile-authorities` extension, or scopes on the security requirement). The registry stores name, description
   and authorities per variant, so a gateway or a UI can tell what a caller may do without calling the service.
@@ -286,7 +281,7 @@ The polymorphism story is told in one place on chenile.org, with three parts:
    optional `bodyDiscriminator`) and delete them from chenile-mcp;
    shared JSON Schema Draft 2020-12 generator utility; variant initializer that uses the named provider or the
    selector and stores variants on `OperationDefinition`; `ChenileMCPInitializer` reads
-   `OperationDefinition.getVariants()`; a spike on per-session `tools/list` filtering in Spring AI. Variant
+   `OperationDefinition.getVariants()`; the per-session `tools/list` spike (done; see open questions). Variant
    `authorities`; variant resolution in the typing step (`exchange.getPolymorphVariant()`, specificity precedence,
    startup ambiguity check, streaming `bodyDiscriminator` peek, `resolveVariant`); name and description resolution moved from
    `ChenileMCPInitializer` to chenile-core, with the attributes on `@ChenileOperation` / `@ChenileController` and
@@ -296,10 +291,10 @@ The polymorphism story is told in one place on chenile.org, with three parts:
    check for annotation and JSON services, fixed if needed. (Note: `ChenileOpenApiConfiguration` in `workflow-service`
    remains active until Phase 4 completes to avoid any regression window.)
 3. **chenile-security:** the generic variant authorities supplier, with `@SecurityConfig` authorities as the
-   fallback and the selected bean's `<serviceReferenceId>_<eventId>` for workflow events on the default ACL. Cucumber features for a polymorphic
+   fallback and the configured service bean's default ACL for workflow events (resolved decision 6). Cucumber features for a polymorphic
    operation whose variants need different authorities.
 4. **chenile-query-workflow-blueprints:** `StmBodyTypeSelector` implements `ChenilePolymorphProvider` and fills
-   variant authorities from the event `acls` (defaulting to `<defaultBeanName>_<eventId>` when `isDefaultAclRequired`); remove `ProcessIdPolymorph`,
+   variant authorities from the event `acls`; remove `ProcessIdPolymorph`,
    `ChenileOpenApiConfiguration`, `StmAuthoritiesBuilder` and the `queryAuthorities` lambda; `QueryPolymorph` moves to
    `org.chenile.core.polymorph` and fills authorities from `QueryMetadata`.
 5. **chenile-service-registry:** JSON Schema Draft 2020-12 request, response and variant fields (with name,
@@ -326,20 +321,24 @@ The polymorphism story is told in one place on chenile.org, with three parts:
    access rules; securing the registry is a separate decision.
 5. **`SubclassRegistry` discovery:** `SubclassBodyTypeSelector` publishes one variant per subclass registered in
    `SubclassRegistry`, discovered at startup by reading all its registrations (no classpath scanning).
-6. **Workflow default ACL:** Published contracts use `<defaultBeanName>_<eventId>` (the configured implementation
-   bean, the same string as today) when explicit `acls` metadata is absent and the default ACL is enabled. The
-   runtime supplier enforces `<serviceReferenceId>_<eventId>` for the bean actually selected, which differs only
-   when a trajectory or `ServiceSelector` picks another bean. The service id is not used, because it usually differs
-   from the bean name and would break existing role grants.
+6. **Workflow default ACL:** kept as an option, `StmBodyTypeSelector.setDefaultAclRequired(true)` (off by default,
+   as `StmAuthoritiesBuilder`'s `isDefaultAclRequired` was). An event without `meta-acls` then needs
+   `<service bean name>_<eventId>` (lower case), using the service's configured implementation bean, which is known
+   at startup and published with the variant. Unlike `StmAuthoritiesBuilder`, the string no longer follows a bean
+   picked per request by a trajectory or `ServiceSelector`, because the variant is resolved before that choice.
 7. **Tenant-specific variants:** Startup publication emits the union of variants across tenants, while
    `resolveVariant(exchange, operation)` resolves tenant-specific definitions per request at runtime. (Per-tenant
    OpenAPI filtering via `?tenant=` query parameter may be added later if needed.)
 
 ## Open questions
 
-1. **MCP `tools/list` filtering:** Spring AI registers tool callbacks once at startup. Does 2.0.0-M2 support a
-   per-session tool list (and `tools/list_changed`), or does filtering need our own MCP handler? A spike decides
-   this before section 3's filtering is committed.
+1. **MCP `tools/list` filtering (spiked 2026-11-29, not feasible yet):** with Spring AI 2.0.1 and the MCP Java
+   SDK 2.0.0, the server keeps one tool registry for all sessions. `McpServer.SyncSpecification` offers tools,
+   `toolCall`, `validateToolInputs` and similar settings, but no `tools/list` filter and no custom request handler;
+   the `tools/list` handler is internal to `McpAsyncServer`, and `addTool`/`removeTool`/`notifyToolsListChanged` are
+   server-wide. Filtering would need rewriting `tools/list` responses in the transport (fragile with streamed
+   responses), separate MCP endpoints per audience, or an SDK change. Decision for now: list all tools and enforce
+   authorities on every call. Revisit when the SDK offers per-session listing.
 2. **Authorize before binding:** should the variant authority check move ahead of the transformers, so an
    unauthorized caller's body is never fully bound? That changes the chain order for every operation, not just
    polymorphic ones.
