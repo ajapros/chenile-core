@@ -35,7 +35,7 @@ class TransformerTest {
         new TransformationClassSelector().doPreProcessing(exchange);
         assertEquals(bodyType.getType(), exchange.getBodyType().getType());
 
-        new Transformer().doPreProcessing(exchange);
+        new JsonTransformer().doPreProcessing(exchange);
 
         assertEquals(List.of(new Payload("customer-7")), exchange.getBody());
     }
@@ -67,7 +67,7 @@ class TransformerTest {
         exchange.setBody(body);
         exchange.setBodyType(new TypeReference<List<Payload>>() { });
 
-        new Transformer().doPreProcessing(exchange);
+        new JsonTransformer().doPreProcessing(exchange);
 
         assertSame(body, exchange.getBody());
         assertSame(payload, ((List<?>) exchange.getBody()).get(0));
@@ -81,7 +81,7 @@ class TransformerTest {
         exchange.setBody(body);
         exchange.setBodyType(new TypeReference<List<Object>>() { });
 
-        new Transformer().doPreProcessing(exchange);
+        new JsonTransformer().doPreProcessing(exchange);
 
         assertSame(body, exchange.getBody());
         assertSame(payload, ((List<?>) exchange.getBody()).get(0));
@@ -91,7 +91,7 @@ class TransformerTest {
     public record OtherPayload(int value) { }
 
     @Test void transformsRawAndDecodedJsonUsingTheSelectedTypeAndPreservesTypedBodies() {
-        var transformer = new Transformer();
+        var transformer = new JsonTransformer();
         var mapper = JsonMapper.builder().build();
         String raw = "{\"customerId\":\"customer-7\"}";
         for (Object body : List.of(raw, Map.of("customerId", "customer-7"), mapper.readTree(raw))) {

@@ -39,8 +39,10 @@ public class ChenileConfiguration {
 	private volatile List<Command<ChenileExchange>> preProcessorCommands;
 	private volatile List<Command<ChenileExchange>> postProcessorCommands;
 	private volatile ChenileExceptionHandler chenileExceptionHandler;
+	private volatile List<Command<ChenileExchange>> transformers;
 	private String preProcessorNames;
 	private String postProcessorNames;
+	private String transformerNames;
 	private String version;
 	private Map<String,String> versions = new HashMap<String,String>();
 	private Map<String, ChenileServiceDefinition> services = new HashMap<String, ChenileServiceDefinition>();
@@ -92,6 +94,11 @@ public class ChenileConfiguration {
 		this.postProcessorNames = postProcessors;
 		this.postProcessorCommands = null;
 	}
+
+	public void addTransformers(String transformers) {
+		this.transformerNames = transformers;
+		this.transformers = null;
+	}
 	
 	/**
 	 * The deployable-wide pre-processors configured in <code>chenile.pre.processors</code>.
@@ -106,6 +113,22 @@ public class ChenileConfiguration {
 		if (commands != null) return commands;
 		commands = resolveCommands(preProcessorNames, "chenile.pre.processors");
 		if (commands != null) preProcessorCommands = commands;
+		return commands;
+	}
+
+	/**
+	 * The deployable-wide transformers configured in <code>chenile.transformers</code>.
+	 * Resolved once, all or nothing: if any configured name cannot be resolved, a
+	 * {@link ConfigurationException} is thrown and nothing is cached, so a later call
+	 * fails the same way instead of silently running a partial list.
+	 * Normally resolved at startup by {@link #validateInterceptors()}.
+	 * @return the transformers , or null if none are configured
+	 */
+	public List<Command<ChenileExchange>> getTransformers(){
+		List<Command<ChenileExchange>> commands = transformers;
+		if (commands != null) return commands;
+		commands = resolveCommands(transformerNames, "chenile.transformers");
+		if (commands != null) transformers = commands;
 		return commands;
 	}
 
@@ -133,6 +156,7 @@ public class ChenileConfiguration {
 		getPreProcessorCommands();
 		getPostProcessorCommands();
 		getChenileExceptionHandler();
+		getTransformers();
 	}
 
 	/**

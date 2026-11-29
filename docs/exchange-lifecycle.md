@@ -147,7 +147,7 @@ The transformation step uses:
 - selector commands
 - headers and other exchange state
 
-to determine `bodyType`, then converts the raw request body into the Java object expected by the service.
+to determine `bodyType`, then converts the raw request body into the Java object expected by the service, using the transformers listed in `chenile.transformers` (the JSON transformer by default; XML, CSV, Protobuf and other formats can be added).
 
 After this stage:
 

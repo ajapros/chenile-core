@@ -1,12 +1,16 @@
 # Chenile Transformation
 
-Chenile’s transformation subsystem is responsible for turning an incoming raw request body, usually a JSON string, into the Java object that the target service method expects.
+Chenile’s transformation subsystem is responsible for turning an incoming raw request body into the Java object that the target service method expects.
+
+The framework is **payload-agnostic**. It ships with a JSON transformer, which is the default, but the transformation step is a configurable list of transformers. A deployable can add transformers for XML, CSV, form data, Protobuf or any other format, or replace JSON altogether, without touching the rest of the pipeline.
 
 This document explains:
 
 - where transformation sits in the interceptor chain
 - how body type is chosen
-- how JSON is converted into typed Java objects
+- how the list of transformers is configured (`chenile.transformers`)
+- how the default JSON transformer converts payloads into typed Java objects
+- how to plug in a transformer for another payload format
 - how subclass selection works
 - how annotation and JSON-based body-type selectors feed the same runtime behavior
 
@@ -15,28 +19,35 @@ This document explains:
 In the interceptor chain defined in `chenile-core/src/main/resources/org/chenile/core/chenile-core.xml`, transformation happens in two consecutive steps:
 
 1. `transformation-class-selector`
-2. `transformer`
+2. `transformers-interpolation`
 
 That ordering matters:
 
 - first Chenile decides what Java type the body should become
-- then it performs the actual JSON-to-object conversion
+- then the configured transformers convert the raw payload into that type
 
-## The two main classes
+`transformers-interpolation` is an [interpolation](interceptor-chain.md): a placeholder that expands at runtime into the commands named in the `chenile.transformers` property. By default that property is `jsonTransformer`, so out of the box the step behaves exactly like a single JSON deserializer.
+
+## The main classes
 
 The core classes are:
 
 - `chenile-core/src/main/java/org/chenile/core/transform/TransformationClassSelector.java`
-- `chenile-core/src/main/java/org/chenile/core/transform/Transformer.java`
+- `chenile-core/src/main/java/org/chenile/core/interceptors/interpolations/TransformersInterpolation.java`
+- `chenile-core/src/main/java/org/chenile/core/transform/JsonTransformer.java`
 
 `TransformationClassSelector` determines `exchange.bodyType`.
 
-`Transformer` reads:
+`TransformersInterpolation` runs the transformers listed in `chenile.transformers`, in order.
+
+`JsonTransformer`, the default transformer, reads:
 
 - `exchange.body`
 - `exchange.bodyType`
 
-and replaces the raw body string with a typed Java object.
+and replaces the raw JSON body with a typed Java object.
+
+Type selection knows nothing about the payload format. A body type selector decides *what* the body should become; a transformer decides *how* to get there from a particular format. That is why the same selectors (subclass, workflow event, custom) work for every payload format.
 
 ## Why type selection is separate from transformation
 
@@ -54,6 +65,68 @@ Sometimes the target type depends on request context:
 - the body itself contains a `type` discriminator
 
 That is why Chenile first selects the target type and only then deserializes.
+
+## Any payload, JSON by default
+
+The transformers are configured per deployable with a comma-separated list of Spring bean names:
+
+```properties
+# default: equivalent to leaving the property out
+chenile.transformers=jsonTransformer
+
+# an XML transformer in front of JSON
+chenile.transformers=xmlTransformer,jsonTransformer
+
+# a deployable that accepts only Protobuf
+chenile.transformers=protobufTransformer
+```
+
+How the list behaves:
+
+- the transformers run **in the order listed**, at the transformation step, after `bodyType` has been computed
+- `jsonTransformer` (a `JsonTransformer` bean registered by `ChenileCoreConfiguration`) is the default
+- every name is resolved **at startup**, all or nothing; an unknown bean name fails the application with a `ConfigurationException` instead of failing the first request
+- the list applies to every entry point, because every transport (HTTP, MCP, events, MQTT, Kafka, proxies, scheduler) runs the same chenile-highway
+
+### Writing a transformer for another format
+
+A transformer is a Spring bean implementing `Command<ChenileExchange>`, usually by extending `BaseChenileInterceptor` and overriding `doPreProcessing`. Its contract mirrors the JSON transformer:
+
+1. read `exchange.getBodyType()` and `exchange.getBody()`; do nothing if either is missing
+2. decide whether this payload is yours, typically from the `Content-Type` header (`exchange.getHeader("Content-Type", "", String.class)`) or from the body itself; if it is not, leave the exchange untouched so the next transformer can handle it
+3. convert the body into `exchange.getBodyType()` and call `exchange.setBody(...)`
+4. call `exchange.setApiInvocation(null)` so `ServiceInvoker` recomputes the method arguments
+5. throw a `BadRequestException` if the payload cannot be parsed
+
+```java
+public class XmlTransformer extends BaseChenileInterceptor {
+    private final XmlMapper xml = new XmlMapper();
+
+    @Override
+    protected void doPreProcessing(ChenileExchange exchange) {
+        Object body = exchange.getBody();
+        if (exchange.getBodyType() == null || !(body instanceof String text)) return;
+        String contentType = exchange.getHeader("Content-Type", "", String.class);
+        if (!contentType.contains("xml")) return;
+        try {
+            exchange.setBody(xml.readValue(text, exchange.getBodyType()));
+            exchange.setApiInvocation(null);
+        } catch (Exception e) {
+            throw new BadRequestException("Cannot parse XML payload", e);
+        }
+    }
+}
+```
+
+```java
+@Bean public XmlTransformer xmlTransformer() { return new XmlTransformer(); }
+```
+
+### Ordering with the JSON transformer
+
+`JsonTransformer` tries to parse **every** `String` body as JSON. So a transformer for another text format must be listed **before** `jsonTransformer` (or replace it), otherwise the JSON transformer will reject the payload with a bad request before yours runs. Once your transformer has produced a typed object, `JsonTransformer` sees a body that is already compatible with `bodyType` and leaves it alone.
+
+Binary payloads (`byte[]`, streams) are never touched by `JsonTransformer`, so a binary transformer can sit anywhere in the list.
 
 ## Default type selection
 
@@ -111,22 +184,25 @@ After registration, both paths produce the same runtime structure:
 
 So the transformation subsystem does not care whether the selector came from JSON or annotations.
 
-## Actual deserialization
+## The default JSON transformer
 
-The deserialization step happens in `Transformer`.
+JSON deserialization happens in `JsonTransformer`.
 
 It behaves like this:
 
 1. read `exchange.bodyType`
 2. read `exchange.body`
 3. if either is missing, do nothing
-4. if the body is not a `String`, do nothing
-5. deserialize the JSON string into the target type using Jackson
-6. replace `exchange.body` with the typed object
+4. if the body is not a JSON-shaped value (a `String`, `Map`, `Collection` or Jackson `JsonNode`), do nothing
+5. if the body is already an object compatible with the target type (including generic element types), do nothing
+6. otherwise, deserialize the JSON string (or convert the map/list/tree) into the target type using Jackson
+7. replace `exchange.body` with the typed object
 
 It also clears `exchange.apiInvocation` so method arguments can be recomputed after transformation.
 
-If deserialization fails, `Transformer` throws a bad request exception.
+The mapper ignores unknown properties and nulls for primitives. If conversion fails, `JsonTransformer` throws a bad request exception (`TYPE_MISMATCH`, naming the service and operation).
+
+Accepting maps, lists and `JsonNode` lets in-JVM callers (MCP tool arguments, events, local proxies) hand over a partially parsed payload and still get the same typing as an HTTP JSON body.
 
 ## Subclass selection
 
@@ -186,7 +262,7 @@ The important pieces are:
 If the JSON body contains `"type": "car"`, the selector upgrades the body type from `Vehicle` to `Car`.
 If it contains `"type": "truck"`, it upgrades to `Truck`.
 
-Then `Transformer` deserializes into the chosen subclass, and the service method receives the correct object type.
+Then the transformers (by default `JsonTransformer`) deserialize into the chosen subclass, and the service method receives the correct object type.
 
 ## Selector chaining
 
@@ -228,7 +304,7 @@ Transformation affects invocation directly because `ServiceInvoker` reads `excha
 The sequence is:
 
 1. `TransformationClassSelector` sets `exchange.bodyType`
-2. `Transformer` converts `exchange.body` from JSON string to typed object
+2. the configured transformers (by default `JsonTransformer`) convert `exchange.body` from its raw format to a typed object
 3. `ServiceInvoker` reads `exchange.body`
 4. the typed object is passed into the target Java method
 
@@ -241,13 +317,15 @@ Use this model:
 - `OperationDefinition.input` is the default target type
 - body-type selectors can override that target type dynamically
 - `exchange.bodyType` is the effective deserialization target
-- `Transformer` converts the raw body string into that type
+- the transformers in `chenile.transformers` convert the raw body into that type; `JsonTransformer` is the default
 - `ServiceInvoker` consumes the transformed object
 
 ## Most relevant source files
 
 - `chenile-core/src/main/java/org/chenile/core/transform/TransformationClassSelector.java`
-- `chenile-core/src/main/java/org/chenile/core/transform/Transformer.java`
+- `chenile-core/src/main/java/org/chenile/core/interceptors/interpolations/TransformersInterpolation.java`
+- `chenile-core/src/main/java/org/chenile/core/transform/JsonTransformer.java`
+- `chenile-core/src/main/java/org/chenile/core/model/ChenileConfiguration.java` (`getTransformers()`)
 - `chenile-core/src/main/java/org/chenile/core/transform/SubclassRegistry.java`
 - `chenile-core/src/main/java/org/chenile/core/transform/SubclassBodyTypeSelector.java`
 - `chenile-core/src/main/java/org/chenile/http/annotation/BodyTypeSelector.java`

@@ -20,11 +20,7 @@ import org.chenile.core.external.ExternalApiProperties;
 import org.chenile.core.external.NoopExternalApiPublisher;
 import org.chenile.core.init.*;
 import org.chenile.core.interceptors.*;
-import org.chenile.core.interceptors.interpolations.ExceptionHandlerInterpolation;
-import org.chenile.core.interceptors.interpolations.OperationSpecificProcessorsInterpolation;
-import org.chenile.core.interceptors.interpolations.PostProcessorsInterpolation;
-import org.chenile.core.interceptors.interpolations.PreProcessorsInterpolation;
-import org.chenile.core.interceptors.interpolations.ServiceSpecificProcessorsInterpolation;
+import org.chenile.core.interceptors.interpolations.*;
 import org.chenile.core.model.ChenileConfiguration;
 import org.chenile.core.service.ChenileInfoService;
 import org.chenile.core.service.ChenileInfoServiceImpl;
@@ -32,7 +28,7 @@ import org.chenile.core.service.InfoHealthChecker;
 import org.chenile.core.transform.SubclassBodyTypeSelector;
 import org.chenile.core.transform.SubclassRegistry;
 import org.chenile.core.transform.TransformationClassSelector;
-import org.chenile.core.transform.Transformer;
+import org.chenile.core.transform.JsonTransformer;
 import org.chenile.owiz.BeanFactoryAdapter;
 import org.chenile.owiz.Command;
 import org.chenile.owiz.OrchExecutor;
@@ -93,6 +89,9 @@ public class ChenileCoreConfiguration {
 
 	@Value("${chenile.exception.handler:chenileExceptionHandler}")
 	private String exceptionHandlerName;
+
+	@Value("${chenile.transformers:jsonTransformer}")
+	private String transformerNames;
 	
 	@Value("${chenile.event.logger:eventLogger}")
 	private String eventLoggerName;
@@ -152,6 +151,7 @@ public class ChenileCoreConfiguration {
 		configuration.setBaseUrl(baseUrl);
         configuration.addPreProcessors(preProcessors);
         configuration.addPostProcessors(postProcessors);
+		configuration.addTransformers(transformerNames);
         configuration.setChenileExceptionHandlerName(exceptionHandlerName);
         configuration.setEventLoggerName(eventLoggerName);
         return configuration;
@@ -239,10 +239,10 @@ public class ChenileCoreConfiguration {
     }
 
     /* 
-     * The transformation framework
+     *  The jsonTransformer - that can be replaced or supplemented with other transformers
      */
-    @Bean public Transformer transformer() {
-    	return new Transformer();
+    @Bean public JsonTransformer jsonTransformer() {
+    	return new JsonTransformer();
     }
     
     @Bean public TransformationClassSelector transformationClassSelector() {
@@ -281,6 +281,10 @@ public class ChenileCoreConfiguration {
 	
 	@Bean public Command<ChenileExchange> preProcessorsInterpolation(){
 		return new PreProcessorsInterpolation(); 
+	}
+
+	@Bean public Command<ChenileExchange> transformersInterpolation(){
+		return new TransformersInterpolation();
 	}
 	
 	@Bean public Command<ChenileExchange> postProcessorsInterpolation(){

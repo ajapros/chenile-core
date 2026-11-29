@@ -38,7 +38,7 @@ flowchart LR
 flowchart LR
     A[Validate Headers] --> B[Pre-Processors]
     B --> C[Transformation Class Selector]
-    C --> D[Transformer]
+    C --> D[Transformers - JSON by default]
     D --> E[Construct Service Reference]
     E --> F[Post-Processors]
     F --> G[Operation Interceptors]

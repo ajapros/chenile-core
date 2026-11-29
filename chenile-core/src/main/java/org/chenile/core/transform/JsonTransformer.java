@@ -22,16 +22,16 @@ import java.util.Map;
 /**
  * Performs a transformation from JSON to the {@link ChenileExchange#getBodyType()} mentioned in the
  * {@link ChenileExchange}<br/>
- * This can potentially be replaced by one or more transformers as defined in chenile.transformer in
+ * This can potentially be replaced by one or more transformers as defined in chenile.transformers in
  * chenile.properties <br/>
  *
  * @author Raja Shankar Kolluru
  */
-public class Transformer extends BaseChenileInterceptor {
+public class JsonTransformer extends BaseChenileInterceptor {
 
     private final ObjectMapper om;
 
-    public Transformer() {
+    public JsonTransformer() {
 
 
         om = JsonMapper.builder()

@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * Calls a bunch of transformers.
  */
-public class Transformers extends InterpolationCommand<ChenileExchange> {
+public class TransformersInterpolation extends InterpolationCommand<ChenileExchange> {
 
 	@Autowired ChenileConfiguration chenileConfiguration;
 	@Override

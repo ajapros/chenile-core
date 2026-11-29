@@ -34,7 +34,7 @@ If you are new to the repository, read in this order:
 
 ### Request shaping and dispatch
 
-- `transformation.md`: body-type selection, JSON deserialization, subclass handling
+- `transformation.md`: body-type selection, pluggable transformers for any payload format (JSON by default), subclass handling
 - `service-invoker.md`: final argument binding from `ChenileExchange` to domain-oriented service methods
 - `trajectories.md`: runtime service overrides based on trajectory id
 

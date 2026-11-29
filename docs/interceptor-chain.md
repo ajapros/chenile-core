@@ -26,7 +26,7 @@ It defines one default OWIZ flow, `chenile-highway`, whose first command is anot
         <validate-copy-headers/>
         <pre-processors-interpolation/>
         <transformation-class-selector/>
-        <transformer/>
+        <transformers-interpolation/>
         <construct-service-reference/>
         <post-processors-interpolation/>
         <operation-specific-processors-interpolation/>
@@ -93,7 +93,7 @@ Regular commands do work themselves:
 
 - `validateCopyHeaders`
 - `transformationClassSelector`
-- `transformer`
+- `transformersInterpolation` (expands into the transformers in `chenile.transformers`; default `jsonTransformer`)
 - `constructServiceReference`
 - `serviceInvoker`
 - `genericResponseBuilder`
@@ -169,7 +169,7 @@ Source:
 This is the main reason the framework can keep one common XML skeleton while allowing each service and operation to contribute custom behavior.
 
 Those service and operation interceptor lists typically originate in service-definition JSON or annotation-based registration. For the JSON format, see `docs/service-definition-json.md`.
-For the detailed transformation flow behind `transformationClassSelector`, `transformer`, `BodyTypeSelector`, and subclass selection, see `docs/transformation.md`.
+For the detailed transformation flow behind `transformationClassSelector`, `transformersInterpolation` (any payload format, JSON by default), `BodyTypeSelector`, and subclass selection, see `docs/transformation.md`.
 
 ## Runtime walkthrough for one HTTP request
 
@@ -198,7 +198,7 @@ The request moves through the chain in this order:
 4. `validateCopyHeaders`
 5. `preProcessorsInterpolation`
 6. `transformationClassSelector`
-7. `transformer`
+7. `transformersInterpolation`
 8. `constructServiceReference`
 9. `postProcessorsInterpolation`
 10. `operationSpecificProcessorsInterpolation`
@@ -213,7 +213,7 @@ What each stage is doing:
 4. `validateCopyHeaders` validates protected headers and copies allowed values into the context container.
 5. `preProcessorsInterpolation` inserts deployable-wide pre-processors from `ChenileConfiguration`.
 6. `transformationClassSelector` determines the Java body type.
-7. `transformer` converts the request body into that type.
+7. `transformersInterpolation` runs the configured transformers (by default the JSON transformer), which convert the request body into that type.
 8. `constructServiceReference` chooses the target Spring bean and method, considering mock mode and trajectory overrides.
 9. `postProcessorsInterpolation` inserts deployable-wide post-processors.
 10. `operationSpecificProcessorsInterpolation` inserts interceptors configured on the selected operation.
@@ -257,7 +257,7 @@ The return path is conceptually:
 2. operation-specific interceptors finish
 3. global post-processors finish
 4. `constructServiceReference` completes
-5. `transformer` completes
+5. the transformers complete
 6. global pre-processors complete
 7. exception-handling wrapper sees any failure and normalizes it
 8. `genericResponseBuilder` wraps success or error into the standard response and sets HTTP status

@@ -69,7 +69,7 @@ So `ServiceInvoker` is not just “call this bean method.” It is the final arg
 That work normally happens earlier in the chain:
 
 1. `TransformationClassSelector` decides the target body type
-2. `Transformer` deserializes the raw request body string into that target type
+2. the configured transformers (by default `JsonTransformer`) convert the raw request body into that target type
 3. `ServiceInvoker` reads the already-typed body and places it into the service method arguments
 
 That distinction is important.
@@ -127,7 +127,7 @@ The flow is:
 
 1. HTTP puts the raw JSON string into `exchange.body`
 2. `TransformationClassSelector` sets the target type to `User`
-3. `Transformer` converts the JSON string into a `User` object
+3. `JsonTransformer` converts the JSON string into a `User` object
 4. `ServiceInvoker` sees a `BODY` parameter and adds `exchange.getBody()` to the invocation list
 5. the service method receives a real `User` object
 
@@ -307,6 +307,6 @@ That is how Chenile helps preserve domain-oriented service interfaces while stil
 - `chenile-core/src/main/java/org/chenile/core/model/OperationDefinition.java`
 - `chenile-core/src/main/java/org/chenile/core/model/ParamDefinition.java`
 - `chenile-core/src/main/java/org/chenile/core/transform/TransformationClassSelector.java`
-- `chenile-core/src/main/java/org/chenile/core/transform/Transformer.java`
+- `chenile-core/src/main/java/org/chenile/core/transform/JsonTransformer.java`
 - `docs/exchange-lifecycle.md`
 - `docs/transformation.md`

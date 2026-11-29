@@ -17,8 +17,8 @@
 				<pre-processors-interpolation/>
 				<!--  Compute the class to which the request body will be transformed -->
 				<transformation-class-selector/>
-				<!--  transform the JSON to the class that was computed above -->
-				<transformer/>
+				<!--  transform the incoming body to the class that was computed above. By default the JSON transformer is used unless over-ridden in chenile.transformers property  -->
+				<transformers-interpolation/>
 				<!--  See if the service reference needs to be flipped for this trajectory -->
 				<construct-service-reference/>
 				<!--  Invoke any other interceptor configured for all services within this deployable -->
