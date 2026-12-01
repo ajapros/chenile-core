@@ -104,6 +104,13 @@ exchange.setHeader("x-chenile-trajectory-id", "t1");
 
 That is exactly what the test does in `chenile-core/src/test/java/org/chenile/core/test/TestChenileCore.java`.
 
+A pre-processor can also derive the trajectory from something else in the request, such as the tenant or the
+region. It must set both the exchange header and the request context (`ContextContainer.setTrajectory`), because
+the service-reference step reads the exchange while cconfig and workflow resolvers read the context.
+`RegionToTrajectoryConverter` (utils) does this for the region: register it with
+`chenile.pre.processors=regionToTrajectoryConverter`, and a request with `x-chenile-region-id` but no trajectory gets
+the region as its trajectory.
+
 ## Where the trajectory is applied in the chain
 
 The trajectory is applied in:
