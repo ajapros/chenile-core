@@ -2,7 +2,8 @@
 	"id": "t1",
 	"trajectoryOverrides":{
 		"mockService": {
-			"newServiceReferenceId": "t1MockService"
+			"newServiceReferenceId": "t1MockService",
+			"newHealthCheckerReferenceId": "t1HealthChecker"
 		}
 	}
 }

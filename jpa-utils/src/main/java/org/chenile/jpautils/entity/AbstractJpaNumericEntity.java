@@ -55,8 +55,9 @@ public abstract class AbstractJpaNumericEntity<ID extends Number> {
         if (createdTime == null) createdTime = new Date();
         lastModifiedTime = new Date();
         lastModifiedBy = contextContainer.get(HeaderUtils.AUTH_USER_KEY);
-        createdBy = contextContainer.get(HeaderUtils.AUTH_USER_KEY);
-        tenant = contextContainer.get(HeaderUtils.TENANT_ID_KEY);
+        // creator and tenant are set once, on insert (see BaseJpaEntity)
+        if (createdBy == null) createdBy = contextContainer.get(HeaderUtils.AUTH_USER_KEY);
+        if (tenant == null) tenant = contextContainer.get(HeaderUtils.TENANT_ID_KEY);
         testEntity = contextContainer.isTestMode();
     }
 }

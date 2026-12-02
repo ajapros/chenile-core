@@ -100,8 +100,10 @@ public  class BaseJpaEntity implements ChenileEntity {
 
         this.lastModifiedTime = new Date();
         this.lastModifiedBy = contextContainer.get(HeaderUtils.AUTH_USER_KEY);
-        this.createdBy = contextContainer.get(HeaderUtils.AUTH_USER_KEY);
-        this.tenant = contextContainer.get(HeaderUtils.TENANT_ID_KEY);
+        // creator and tenant are set once, on insert: an update by someone else, or by background work
+        // that runs without a tenant, must not rewrite them
+        if (this.createdBy == null) this.createdBy = contextContainer.get(HeaderUtils.AUTH_USER_KEY);
+        if (this.tenant == null) this.tenant = contextContainer.get(HeaderUtils.TENANT_ID_KEY);
         this.testEntity = contextContainer.isTestMode();
     }
 

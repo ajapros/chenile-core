@@ -494,7 +494,7 @@ function App() {
           : baseUrl;
       const headers = {};
       if (trajectoryId.trim()) {
-        headers["chenile-trajectory-id"] = trajectoryId.trim();
+        headers["x-chenile-trajectory-id"] = trajectoryId.trim();
       }
       const payload = await fetchJson(
         buildRequestUrl(

@@ -1,6 +1,8 @@
 package org.chenile.core.test;
 
 
+import org.chenile.core.service.HealthCheckInfo;
+import org.chenile.core.service.HealthChecker;
 import org.chenile.core.service.ServiceSelector;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -52,6 +54,18 @@ public class SpringTestConfig {
 	
 	@Bean public MockHealthChecker mockHealthChecker() {
 		return new MockHealthChecker();
+	}
+
+	public static final String T1_HEALTH_CHECK_MESSAGE = "t1 is healthy";
+
+	/** Overrides mockService's health checker for trajectory t1 (see trajectories/t1.json). */
+	@Bean public HealthChecker t1HealthChecker() {
+		return () -> {
+			HealthCheckInfo info = new HealthCheckInfo();
+			info.healthy = true;
+			info.message = T1_HEALTH_CHECK_MESSAGE;
+			return info;
+		};
 	}
 	
 	@Bean public T1MockService t1MockService() {

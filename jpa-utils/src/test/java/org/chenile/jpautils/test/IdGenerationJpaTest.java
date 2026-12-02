@@ -139,6 +139,38 @@ public class IdGenerationJpaTest {
 	}
 
 	@Test
+	void anUpdateKeepsTheCreatorAndTenantOfAStringEntity() {
+		ContextContainer.CONTEXT_CONTAINER.setTenant("tenant-jpa");
+		ContextContainer.CONTEXT_CONTAINER.put("x-chenile-auth-user", "creator");
+		TestEntity saved = repository.saveAndFlush(new TestEntity());
+
+		ContextContainer.CONTEXT_CONTAINER.clear();          // a later request: another user, no tenant
+		ContextContainer.CONTEXT_CONTAINER.put("x-chenile-auth-user", "editor");
+		saved.setLastModifiedBy(null);                       // make the entity dirty so @PreUpdate runs
+		TestEntity updated = repository.saveAndFlush(saved);
+
+		assertEquals("creator", updated.createdBy);
+		assertEquals("editor", updated.getLastModifiedBy());
+		assertEquals("tenant-jpa", updated.tenant);
+	}
+
+	@Test
+	void anUpdateKeepsTheCreatorAndTenantOfANumericEntity() {
+		ContextContainer.CONTEXT_CONTAINER.setTenant("tenant-jpa");
+		ContextContainer.CONTEXT_CONTAINER.put("x-chenile-auth-user", "creator");
+		TestLongEntity saved = longRepository.saveAndFlush(new TestLongEntity());
+
+		ContextContainer.CONTEXT_CONTAINER.clear();
+		ContextContainer.CONTEXT_CONTAINER.put("x-chenile-auth-user", "editor");
+		saved.setLastModifiedBy(null);
+		TestLongEntity updated = longRepository.saveAndFlush(saved);
+
+		assertEquals("creator", updated.createdBy);
+		assertEquals("editor", updated.getLastModifiedBy());
+		assertEquals("tenant-jpa", updated.tenant);
+	}
+
+	@Test
 	void rejectsGeneratedNumericEntitiesWithoutAStrategyAnnotation() {
 		InvalidDataAccessApiUsageException exception = assertThrows(InvalidDataAccessApiUsageException.class,
 				() -> unconfiguredGeneratedLongRepository.save(new TestUnconfiguredGeneratedLongEntity()));

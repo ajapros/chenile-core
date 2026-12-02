@@ -354,6 +354,17 @@ public class TestChenileCore {
 	}
 
 	@SuppressWarnings("unchecked")
+	@Test public void testTrajectoryHealthChecker() {
+		ChenileExchange exchange = makeExchange("infoService","healthCheck");
+		exchange.setHeader("service", "mockService");
+		exchange.setHeader("x-chenile-trajectory-id", "t1");
+		chenileEntryPoint.execute(exchange);
+		HealthCheckInfo hci = (HealthCheckInfo)((GenericResponse<Object>)exchange.getResponse()).getData();
+		assertEquals("The trajectory's health checker was not used",
+				SpringTestConfig.T1_HEALTH_CHECK_MESSAGE, hci.message);
+	}
+
+	@SuppressWarnings("unchecked")
 	@Test public void testVersionAggregation() {
 		ChenileExchange exchange = makeExchange("infoService","info");
 		chenileEntryPoint.execute(exchange);
