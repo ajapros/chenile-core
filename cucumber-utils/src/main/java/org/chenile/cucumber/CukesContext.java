@@ -13,15 +13,11 @@ public enum CukesContext {
 
 	CONTEXT;
 
-	public final ThreadLocal<Map<String, Object>> c = new ThreadLocal<>();
-
 	/**
-	 * Pushes a hash map into the thread local so that we can now use the hash map to
-	 * store and retrieve stuff
+	 * One map per thread, created on first use. (Setting it in the constructor gave a map only to the thread
+	 * that first loaded this enum; any other thread got null.)
 	 */
-	CukesContext() {
-		c.set(new HashMap<String, Object>());
-	}
+	public final ThreadLocal<Map<String, Object>> c = ThreadLocal.withInitial(HashMap::new);
 
 	/**
 	 * This uses a Thread Local to set and retrieve values

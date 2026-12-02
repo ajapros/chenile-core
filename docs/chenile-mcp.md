@@ -85,7 +85,9 @@ The tool input schema is derived from Chenile parameter metadata:
 
 External consumers should always use `ParamDefinition.getParamType()`. `getParamClass()` is an internal raw-signature detail used by Chenile for method matching and invocation compatibility.
 
-The actual invocation uses the service reference bean plus the resolved Java method.
+A tool call is not a direct method call: it becomes a `ChenileExchange` that runs through `ChenileEntryPoint` and
+the whole chenile-highway (header validation, pre- and post-processors, transformation, service selection, the
+service interceptors), exactly like an HTTP request.
 
 ## `ChenileToolCallback`
 
@@ -99,8 +101,9 @@ It is responsible for:
 - generating JSON schema for tool input
 - converting incoming MCP JSON into Java arguments
 - injecting fixed values for polymorphic registrations
-- invoking the target service method reflectively
-- converting the method result back into the string form expected by Spring AI tool callbacks
+- building a `ChenileExchange` (body as JSON, header parameters as headers, the caller's `x-` and `Authorization`
+  headers under the Streamable HTTP transport) and running it through `ChenileEntryPoint`
+- returning the payload of the `GenericResponse` as the tool result, or a tool error carrying the error response
 
 This keeps MCP registration aligned with Chenile’s own invocation model instead of creating a separate execution path.
 
