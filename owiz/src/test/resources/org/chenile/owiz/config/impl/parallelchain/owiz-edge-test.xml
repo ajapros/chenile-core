@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<flows>
+	<add-command-tag tag='parallel-chain' componentName='parallelChain' />
+	<add-command-tag tag='fast' componentName='fast' />
+	<add-command-tag tag='slow' componentName='slow' />
+
+	<flow id='flow1' defaultFlow="true">
+		<parallel-chain>
+			<fast/>
+			<slow/>
+		</parallel-chain>
+	</flow>
+</flows>

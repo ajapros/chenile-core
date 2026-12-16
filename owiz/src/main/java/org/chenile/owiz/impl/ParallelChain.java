@@ -3,6 +3,7 @@ package org.chenile.owiz.impl;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
@@ -33,7 +34,10 @@ import org.springframework.http.HttpStatus;
  * logged in the context as warnings</li>
  * <li>Framework throws ErrorNumException (error code 903). This error will not be logged 
  * as a warning (because the sub command has already been logged and this will be redundant)</li>
+ * <li>A command still running when the timeout expires is cancelled and logged as a warning
+ * with error code 905 (see {@link #generateTimeoutException(Command)}).</li>
  * </ol>
+ * If every command is bypassed, there is nothing to do: the chain returns without error.
  */
 public class ParallelChain<InputType> extends Chain<InputType> {
 
@@ -61,12 +65,16 @@ public class ParallelChain<InputType> extends Chain<InputType> {
 		if (executorService == null ) {
 			throw new ServerException("902",new Object[] {getId()});
 		}
+		List<Command<InputType>> commands = new ArrayList<>();
 		List<ChainExecutor<InputType>> tasks = new ArrayList<>();
 		for (Command<InputType> cmd: obtainExecutionCommands(context)){
 			if (!commandCanBeBypassed(cmd,context)) {
+				commands.add(cmd);
 				tasks.add(new ChainExecutor<InputType>(cmd,context));
 			}
 		}
+		// Nothing was selected, so nothing can have failed.
+		if (tasks.isEmpty()) return;
 		List<Future<InputType>> futs = null;
 		try {
 			futs = executorService.invokeAll(tasks, timeoutInMillis, TimeUnit.MILLISECONDS);
@@ -74,9 +82,14 @@ public class ParallelChain<InputType> extends Chain<InputType> {
 			throw new ErrorNumException(500,"905","Timed out waiting for downstream systems.");
 		}
 		int errCount = 0;
-		for (Future<InputType> f: futs) {
+		// invokeAll returns the futures in the order of the tasks
+		for (int index = 0; index < futs.size(); index++) {
 			try{
-				f.get(); // check for error
+				futs.get(index).get(); // check for error
+			}catch(CancellationException ce) {
+				// invokeAll cancels the commands still running when the timeout expires
+				errCount++;
+				handleErrors(context, generateTimeoutException(commands.get(index)));
 			}catch(ExecutionException | InterruptedException ee) {	
 				errCount++;				
 				Throwable cause = ee.getCause();
@@ -93,6 +106,16 @@ public class ParallelChain<InputType> extends Chain<InputType> {
 	protected boolean commandCanBeBypassed(Command<InputType> cmd, InputType context) {
 		return (cmd instanceof BypassableCommand) &&
 				((BypassableCommand<InputType>) cmd).bypass(context);
+	}
+
+	/**
+	 * The error recorded for a command that was cancelled because the chain's timeout expired.
+	 * Override it to say which command timed out.
+	 * @param command the command that did not finish in time
+	 * @return the exception whose message is logged as a warning
+	 */
+	protected ErrorNumException generateTimeoutException(Command<InputType> command) {
+		return new ErrorNumException(500,"905","Timed out waiting for downstream systems.");
 	}
 
 	protected ErrorNumException generateOverallException(String message) {
